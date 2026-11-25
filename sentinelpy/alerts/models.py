@@ -23,6 +23,12 @@ class AlertEvent:
     status: str = "new"
     timestamp: str = field(default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
     event_id: str = field(default_factory=lambda: f"evt-{uuid.uuid4().hex[:12]}")
+    # MITRE ATT&CK & Classification
+    mitre_tactic_id: Optional[str] = None
+    mitre_tactic: Optional[str] = None
+    mitre_technique_id: Optional[str] = None
+    mitre_technique: Optional[str] = None
+    classification: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

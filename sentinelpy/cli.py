@@ -27,6 +27,9 @@ from sentinelpy.core.flow_tracker import FlowTracker
 from sentinelpy.engine import SentinelEngine
 from sentinelpy.capture.live import LiveCapture
 from sentinelpy.capture.replay import PcapReplayer
+from sentinelpy.tuning.suppression import SuppressionEngine
+from sentinelpy.correlation.correlator import AlertCorrelator
+from sentinelpy.mitre.mapping import get_default_mapper
 
 import warnings
 import logging
@@ -106,7 +109,29 @@ def cmd_alerts(args):
         color = TermColors.RED if sev in ("HIGH", "CRITICAL") else (TermColors.YELLOW if sev == "MEDIUM" else TermColors.CYAN)
         print(f"{color}[{a['timestamp']}] [{sev}] {a['rule_name']} ({a['rule_id']}){TermColors.RESET}")
         print(f"    Source: {a['src_ip']} -> Target: {a['dst_ip']} | Proto: {a['protocol'].upper()}")
+        if a.get("mitre_tactic") or a.get("mitre_technique"):
+            print(f"    {TermColors.CYAN}MITRE: {a.get('mitre_tactic', '')} / {a.get('mitre_technique', '')} | Phase: {a.get('classification', '')}{TermColors.RESET}")
+        if a.get("incident_id"):
+            print(f"    {TermColors.MAGENTA}Correlated Incident: {a['incident_id']}{TermColors.RESET}")
         print(f"    Evidence: {a['evidence']}\n")
+
+def cmd_incidents(args):
+    print(BANNER)
+    config = load_config(args.config)
+    db_path = config.get("storage", {}).get("database_path", "sentinelpy.db")
+    db = DatabaseStorage(db_path)
+    incidents = db.get_recent_incidents(limit=args.limit)
+    print(f"{TermColors.CYAN}[*] Correlated Multi-Stage Incidents from {db_path} (Limit: {args.limit}):{TermColors.RESET}\n")
+    if not incidents:
+        print(f"{TermColors.YELLOW}No correlated attack incidents recorded in database.{TermColors.RESET}")
+        return
+
+    for inc in incidents:
+        sev = inc["severity"].upper()
+        color = TermColors.RED if sev in ("HIGH", "CRITICAL") else (TermColors.YELLOW if sev == "MEDIUM" else TermColors.CYAN)
+        print(f"  {color}{TermColors.BOLD}[INCIDENT] {inc['incident_id']} [{sev}]{TermColors.RESET} Attacker: {TermColors.WHITE}{inc['attacker_ip']}{TermColors.RESET}")
+        print(f"    Attack Flow: {inc.get('phases', 'N/A')} | Alerts: {inc['alert_count']}")
+        print(f"    Timeline   : {inc['first_seen']} -> {inc['last_seen']}\n")
 
 def cmd_status(args):
     print(BANNER)
@@ -149,12 +174,23 @@ def cmd_replay(args):
     email_config["enabled"] = False
     notifier = EmailNotifier(email_config)
     
+    tuning_cfg = config.get("tuning", {})
+    suppression_engine = SuppressionEngine(tuning_cfg) if tuning_cfg.get("enabled", True) else None
+
+    corr_cfg = config.get("correlation", {})
+    correlator = AlertCorrelator(
+        window_seconds=corr_cfg.get("window_seconds", 180.0),
+        incident_threshold=corr_cfg.get("incident_threshold", 2)
+    ) if corr_cfg.get("enabled", True) else None
+
     alert_mgr = AlertManager(
         db_storage=db,
         jsonl_writer=writer,
         email_notifier=notifier,
         cooldown_seconds=0.0, # No cooldown in offline replay for complete deterministic validation
         webhook_notifier=WebhookNotifier({}),  # disabled by default in replay
+        suppression_engine=suppression_engine,
+        correlator=correlator,
     )
     
     engine = SentinelEngine(catalog, alert_mgr, metrics)
@@ -191,6 +227,15 @@ def cmd_run(args):
     email_cfg = config.get("email_alerts", {})
     notifier = EmailNotifier(email_cfg)
 
+    tuning_cfg = config.get("tuning", {})
+    suppression_engine = SuppressionEngine(tuning_cfg) if tuning_cfg.get("enabled", True) else None
+
+    corr_cfg = config.get("correlation", {})
+    correlator = AlertCorrelator(
+        window_seconds=corr_cfg.get("window_seconds", 180.0),
+        incident_threshold=corr_cfg.get("incident_threshold", 2)
+    ) if corr_cfg.get("enabled", True) else None
+
     alert_mgr = AlertManager(
         db_storage=db,
         jsonl_writer=writer,
@@ -198,6 +243,8 @@ def cmd_run(args):
         cooldown_seconds=email_cfg.get("cooldown_seconds", 60.0),
         sensor_name=sensor_id,
         webhook_notifier=WebhookNotifier(config.get("webhook", {})),
+        suppression_engine=suppression_engine,
+        correlator=correlator,
     )
 
     flow_cfg = config.get("flow_tracker", {})
@@ -487,6 +534,12 @@ def main():
     p_alt.add_argument("--limit", type=int, default=50, help="Number of recent alerts to retrieve")
     p_alt.add_argument("--config", default="config/ids.yaml", help="Path to ids.yaml configuration")
     p_alt.set_defaults(func=cmd_alerts)
+
+    # incidents
+    p_inc = subparsers.add_parser("incidents", help="Display correlated multi-stage attack incidents from SQLite")
+    p_inc.add_argument("--limit", type=int, default=20, help="Number of incidents to retrieve")
+    p_inc.add_argument("--config", default="config/ids.yaml", help="Path to ids.yaml configuration")
+    p_inc.set_defaults(func=cmd_incidents)
 
     # status
     p_stat = subparsers.add_parser("status", help="Display engine health and storage status")

@@ -105,13 +105,15 @@ class SentinelEngine:
         )
 
     def _check_ip_reputation(self, record: PacketRecord):
-        if not self.ip_reputation:
+        if not self.ip_reputation or not self.ip_reputation.enabled:
             return
         for ip, direction in ((record.src_ip, "source"), (record.dst_ip, "destination")):
-            if self.ip_reputation.is_blocked(ip):
+            rep = self.ip_reputation.enrich_ip(ip)
+            if rep.is_malicious and rep.reputation_score >= 75:
+                threat_fam = rep.threat_family or "Botnet C2"
                 alert = AlertEvent(
                     rule_id="SNT-THREAT-INTEL-001",
-                    rule_name="THREAT-INTEL Known Malicious IP",
+                    rule_name=f"THREAT-INTEL Known Malicious IP ({threat_fam})",
                     detection_type="threat-intel",
                     severity="critical",
                     src_ip=record.src_ip,
@@ -120,7 +122,10 @@ class SentinelEngine:
                     evidence={
                         "blocked_ip": ip,
                         "direction":  direction,
-                        "source":     "Feodo/AbuseCH Blocklist",
+                        "source":     rep.source or "Feodo/AbuseCH Blocklist",
+                        "threat_family": rep.threat_family,
+                        "threat_category": rep.threat_category,
+                        "reputation_score": rep.reputation_score,
                         "packet_length": record.packet_length,
                     },
                     sensor=self.sensor_id,
@@ -131,7 +136,7 @@ class SentinelEngine:
                 if self.ips_blocker and self.ips_blocker.should_block("critical"):
                     self.ips_blocker.block(
                         record.src_ip,
-                        reason="Known malicious IP (Feodo/AbuseCH)",
+                        reason=f"Threat Intel Malicious IP ({threat_fam})",
                         rule_id="SNT-THREAT-INTEL-001",
                     )
 
@@ -188,6 +193,10 @@ class SentinelEngine:
         for rule in self.catalog.get_candidate_signatures(record):
             if self.signature_engine.matches(rule, record):
                 alert = self.signature_engine.build_alert(rule, record)
+                if self.ip_reputation and self.ip_reputation.enabled:
+                    rep = self.ip_reputation.enrich_ip(record.src_ip)
+                    if rep.is_malicious:
+                        alert.evidence["threat_intel"] = rep.to_dict()
                 if self.alert_manager.emit(alert):
                     self.metrics.record_alert()
                     # IPS: block the source IP if severity warrants it
@@ -197,6 +206,10 @@ class SentinelEngine:
 
         # 7. Behavioral Anomaly Inspection
         for b_alert in self.behavior_engine.observe(record):
+            if self.ip_reputation and self.ip_reputation.enabled:
+                rep = self.ip_reputation.enrich_ip(record.src_ip)
+                if rep.is_malicious:
+                    b_alert.evidence["threat_intel"] = rep.to_dict()
             if self.alert_manager.emit(b_alert):
                 self.metrics.record_alert()
                 self._maybe_block(b_alert, record)

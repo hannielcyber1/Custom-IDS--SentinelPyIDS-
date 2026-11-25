@@ -85,3 +85,28 @@ file_extraction:
   enabled: false
   output_dir: "extractions"
   max_file_size_mb: 10
+
+# ─── Alert Correlation & Attack Classification ──────────────────────────────
+# Groups isolated alerts into multi-stage attack campaigns (Kill-Chain progression)
+correlation:
+  enabled: true
+  window_seconds: 180         # Time window to aggregate related alerts (seconds)
+  incident_threshold: 2       # Alert count before generating high-priority incident
+
+# ─── False Positive Tuning & Suppression ─────────────────────────────────────
+# Filters out benign internal traffic, vulnerability scanners, or noisy rules
+tuning:
+  enabled: true
+  min_severity: informational # Minimum severity to alert: informational | low | medium | high | critical
+  ip_whitelist:               # IPs or CIDR subnets to suppress alerts for
+    # - "127.0.0.1"           # e.g., local testing
+    # - "192.168.1.50"        # e.g., internal vulnerability scanner
+    # - "10.0.0.0/8"
+  rule_suppressions:          # Suppress specific noisy rule IDs
+    # - rule_id: "SPY-1006"
+    #   comment: "Suppress PE download on internal file share"
+  port_whitelists:            # Suppress alerts targeting specific authorized ports
+    # - port: 8080
+    #   protocol: "tcp"
+    #   comment: "Development API server"
+

@@ -80,6 +80,15 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
    - Links multi-stage cyber attacks across disparate packets in the same flow, enabling detection of phased exploit chains while suppressing false positives on isolated commands.
 9. **Encrypted Traffic Analysis & Threat Intelligence**:
    - JA3 TLS client fingerprinting, HTTP protocol dissection, and O(1) IP reputation lookup against active abuse.ch Feodo Tracker feeds.
+10. **Alert Correlation & Attack Classification Engine**:
+   - Aggregates isolated security events into correlated multi-stage attack incidents (`INC-XXXXXXXX`).
+   - Tracks threat progression across the Cyber Kill-Chain (`RECONNAISSANCE` $\rightarrow$ `INITIAL_ACCESS` $\rightarrow$ `EXECUTION` $\rightarrow$ `COMMAND_AND_CONTROL` $\rightarrow$ `EXFILTRATION`), auto-escalating campaign severity upon multi-vector detection.
+11. **False Positive Tuning & Suppression Engine**:
+   - Granular alert tuning via `config/ids.yaml` supporting exact IP whitelisting, CIDR subnets (`10.0.0.0/8`, `192.168.1.0/24`), rule-specific suppressions, and port filtering to eliminate SOC alert fatigue.
+12. **MITRE ATT&CK Framework Mapping**:
+   - Automatic Tactic (`TAxxxx`) and Technique (`Txxxx`) attribution for every signature, behavioral, and threat intel detection, providing immediate MITRE context in terminal alerts, SQLite, and SIEM JSONL feeds.
+13. **Automatic IP Reputation Enrichment**:
+   - Real-time threat intelligence lookup, risk scoring (0–100), malware family attribution (e.g., Cobalt Strike, Feodo, Tor nodes), and RFC 1918 private IP safety gating.
 
 ---
 
@@ -195,6 +204,12 @@ python main.py autostart --disable
 ### 10. View Engine Health & Status
 ```bash
 python main.py status
+```
+
+### 11. View Correlated Multi-Stage Attack Incidents
+Query correlated multi-stage campaigns, attack phase progression, and attacker timelines:
+```bash
+python main.py incidents --limit 20
 ```
 
 ---
