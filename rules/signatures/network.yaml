@@ -36,6 +36,7 @@ rules:
     enabled: true
     category: credential_access
     severity: high
+    attacker: none # the sender is the exposed user, so there is nobody to block
     match:
       protocol: tcp
       destination_ports: [80, 21, 23, 8080]
@@ -98,6 +99,9 @@ rules:
       protocol: tcp
       ports: [80, 8080]
       magic_bytes: "4D5A" # 'MZ' header for DOS/Windows PE executables
+      # Two bytes occur by chance in any large download, so MZ must also start the HTTP body,
+      # or start the segment and be followed by the DOS stub or PE header.
+      regex: '\A(?:HTTP/1\.[01] 2\d\d[^\r\n]*\r\n(?:[^\r\n]+\r\n)*\r\nMZ|MZ[\s\S]{38,}?(?:DOS mode|PE\x00\x00))'
     description: >
       Deep Packet Inspection detected a Windows executable (MZ header) binary payload transferred unencrypted.
     tags:
@@ -112,8 +116,22 @@ rules:
     severity: critical
     match:
       protocol: tcp
-      destination_ports: [80, 443, 8080]
-      regex: "(?i)(union\\s+select|select.*from|or\\s+1=1|--\\s*$)"
+      destination_ports: [80, 8080, 8000, 8888, 3000] # not 443, which is encrypted
+      url_decode: true
+      # In order: UNION SELECT, always-true conditions, quote followed by a comment,
+      # stacked statements, time delays, and reads of the schema tables.
+      regex: >-
+        (?ix)
+        (?=[uoasiw'");0-9])(?:
+        \bunion (?:\s|/\*(?:(?!\*/).)*\*/)+ (?:(?:all|distinct) (?:\s|/\*(?:(?!\*/).)*\*/)+)? select\b
+        | \b(?:or|and) (?:(?:\s|/\*(?:(?!\*/).)*\*/)+|(?=['"])) (['"]?) (\w+) \1 \s*=\s* \1 \2 \b
+        | '\)*--(?:\s|&|$)
+        | ['");0-9]\s*;\s*(?:drop|truncate|alter)\s+(?:table|database)\b
+        | ['");0-9]\s*;\s*(?:delete\s+from|insert\s+into)\b
+        | \b(?:and|or|select|if)\b [\s(+!=\d,<>]{1,20} (?:sleep|pg_sleep|benchmark)\s*\(\s*\d+
+        | \bwaitfor\s+delay\s+'
+        | \bselect\b .{1,200}? \bfrom\s+ (?:information_schema|sqlite_master|mysql\.user|pg_catalog)
+        )
     description: >
       Deep Packet Inspection regex engine matched standard SQL injection syntax in the application payload.
     tags:
@@ -126,6 +144,7 @@ rules:
     enabled: true
     category: command_and_control
     severity: high
+    attacker: destination # the client is the infected machine
     match:
       protocol: tcp
       destination_port: 443
@@ -147,6 +166,7 @@ rules:
     enabled: true
     category: malware
     severity: critical
+    attacker: destination # the client is the infected machine
     match:
       protocol: tcp
       destination_port: 443

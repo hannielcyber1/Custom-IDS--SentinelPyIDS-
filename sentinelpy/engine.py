@@ -134,19 +134,20 @@ class SentinelEngine:
                     self.metrics.record_alert()
                 # Auto-block via IPS if enabled
                 if self.ips_blocker and self.ips_blocker.should_block("critical"):
+                    # Block the listed address itself, which is not always the sender
                     self.ips_blocker.block(
-                        record.src_ip,
+                        ip,
                         reason=f"Threat Intel Malicious IP ({threat_fam})",
                         rule_id="SNT-THREAT-INTEL-001",
                     )
 
-    def _maybe_block(self, alert: AlertEvent, record: PacketRecord):
-        """After an alert fires, apply IPS block if configured."""
-        if not self.ips_blocker:
+    def _maybe_block(self, alert: AlertEvent, record: PacketRecord, attacker: str = "source"):
+        """After an alert fires, block the attacking side of the packet if configured."""
+        if not self.ips_blocker or attacker == "none":
             return
         if self.ips_blocker.should_block(alert.severity):
             self.ips_blocker.block(
-                record.src_ip,
+                record.dst_ip if attacker == "destination" else record.src_ip,
                 reason=alert.rule_name,
                 rule_id=alert.rule_id,
             )
@@ -191,7 +192,7 @@ class SentinelEngine:
 
         # 6. Signature-based Inspection
         for rule in self.catalog.get_candidate_signatures(record):
-            if self.signature_engine.matches(rule, record):
+            if self.signature_engine.triggers(rule, record):
                 alert = self.signature_engine.build_alert(rule, record)
                 if self.ip_reputation and self.ip_reputation.enabled:
                     rep = self.ip_reputation.enrich_ip(record.src_ip)
@@ -199,8 +200,8 @@ class SentinelEngine:
                         alert.evidence["threat_intel"] = rep.to_dict()
                 if self.alert_manager.emit(alert):
                     self.metrics.record_alert()
-                    # IPS: block the source IP if severity warrants it
-                    self._maybe_block(alert, record)
+                    # IPS: block the attacking side if severity warrants it
+                    self._maybe_block(alert, record, rule.attacker)
                 # Apply flowbits_set side-effect
                 self.signature_engine.apply_flowbits(rule, record)
 

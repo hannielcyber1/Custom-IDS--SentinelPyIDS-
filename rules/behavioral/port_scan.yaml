@@ -26,15 +26,15 @@ rules:
     enabled: true
     category: reconnaissance
     severity: low
-    detector: icmp_echo_burst
+    detector: icmp_host_sweep
     scope:
       source: source_ip
       protocol: icmp
     window_seconds: 60
     threshold:
-      minimum_requests: 10
+      minimum_unique_hosts: 10
     description: >
-      A single host sent multiple ICMP Echo Requests in a short window, indicative of a host discovery sweep.
+      A single host pinged many different hosts in a short window, indicative of a host discovery sweep.
     tags:
       - reconnaissance
       - ping_sweep

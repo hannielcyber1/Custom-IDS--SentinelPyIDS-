@@ -3,21 +3,27 @@ SentinelPy IDS - Snort Rule Importer
 Parses Snort/Suricata .rules format and converts them to SentinelPy YAML signature rules.
 
 Supported Snort keywords:
-  msg, sid, rev, classtype, content, nocase, depth, offset, distance, within,
-  pcre, itype, icode, flow, reference, metadata, service, priority
+  msg, sid, rev, classtype, reference, content (with nocase, depth, offset, distance,
+  within and negation, in Snort 2 or Snort 3 syntax), pcre, isdataat:N,relative, itype,
+  icode, flags, flowbits set/isset, detection_filter
 
-Gracefully skipped (unsupported / too complex):
-  flowbits, byte_test, byte_jump, byte_extract, dce_iface, dce_opnum,
-  http_uri, http_header, http_raw_uri, file_data, isdataat, dsize,
-  fragbits, ip_proto, ttl, id, seq, ack, stream_size, fast_pattern,
-  base64_decode, base64_data
+All content and pcre options of a rule must match, exactly as in Snort.
+
+Approximated: HTTP and file buffers (http_uri, file_data, ...) are searched in the whole packet.
+Imported but disabled: rules whose other conditions cannot be expressed (byte_test, dsize, ...),
+because ignoring a condition would make them alert on harmless traffic.
 """
 
+import ipaddress
 import re
 import logging
 import yaml
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
+
+from pydantic import ValidationError
+
+from sentinelpy.rules.models import SignatureRule
 
 logger = logging.getLogger("sentinelpy.snort_importer")
 
@@ -72,8 +78,26 @@ CLASSTYPE_CATEGORY: Dict[str, str] = {
     "default":                  "general",
 }
 
-# Snort variables → SentinelPy ignores them (matches any)
-_SNORT_VAR_RE = re.compile(r"^\$[A-Z_]+$")
+# Snort address/port variables. Addresses match anything; ports use these defaults.
+_SNORT_VAR_RE = re.compile(r"^!?\$\w+$")
+_PORT_VARIABLES: Dict[str, List[int]] = {
+    "$HTTP_PORTS": [80, 8080, 8000, 8888, 3000],
+}
+_MAX_LISTED_PORTS = 1024
+
+# Options that carry no matching condition of their own
+_INFORMATIONAL = {
+    "msg", "sid", "rev", "gid", "classtype", "reference", "metadata", "priority", "service",
+    "flow", "fast_pattern", "rem", "tag", "logto", "pkt_data", "rawbytes", "soid",
+}
+_CONTENT_MODIFIERS = ("nocase", "offset", "depth", "distance", "within")
+_BUFFER_RE = re.compile(r"^(http_\w+|file_data|raw_data)$")
+_SCAPY_FLAG_ORDER = "FSRPAUEC"
+
+
+class UnsupportedRule(Exception):
+    """The rule cannot be converted without changing its meaning."""
+
 
 # Regex to split a rule into header and options
 _RULE_PATTERN = re.compile(
@@ -92,158 +116,119 @@ _RULE_PATTERN = re.compile(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _parse_port_spec(spec: str) -> Optional[List[int]]:
+def _parse_ports(spec: str) -> Tuple[Optional[List[int]], Optional[Tuple[int, int]]]:
     """
-    Convert a Snort port spec to a list of ints or None (any).
-    Handles: any, single int, range (80:443), negated (!80), list ([80,443]).
-    Returns None when port is 'any' or a Snort variable.
+    Convert a Snort port spec to (list of ports, None), (None, range) or (None, None) for any.
     """
     spec = spec.strip()
+    if spec in _PORT_VARIABLES:
+        return list(_PORT_VARIABLES[spec]), None
+    if spec == "any" or _SNORT_VAR_RE.match(spec):
+        return None, None
+    if "!" in spec:
+        raise UnsupportedRule(f"negated_ports:{spec}")
+
+    ranges: List[Tuple[int, int]] = []
+    for part in spec.strip("[]").split(","):
+        part = part.strip()
+        if part in _PORT_VARIABLES:
+            ranges.extend((p, p) for p in _PORT_VARIABLES[part])
+            continue
+        low, colon, high = part.partition(":")
+        try:
+            first = int(low) if low else 0
+            last = (int(high) if high else 65535) if colon else first
+        except ValueError:
+            raise UnsupportedRule(f"bad_ports:{spec}") from None
+        ranges.append((first, last))
+
+    if sum(last - first + 1 for first, last in ranges) <= _MAX_LISTED_PORTS:
+        return sorted({p for first, last in ranges for p in range(first, last + 1)}), None
+    if len(ranges) == 1:
+        return None, ranges[0]
+    raise UnsupportedRule(f"too_many_ports:{spec}")
+
+
+def _parse_address(spec: str) -> Optional[str]:
+    """Convert a Snort address to an IP/CIDR string, or None when it matches anything."""
     if spec == "any" or _SNORT_VAR_RE.match(spec):
         return None
-    # Remove negation – SentinelPy does not support negated ports yet
-    if spec.startswith("!"):
-        spec = spec[1:]
-    # Group/list: [80,443,8080]
-    if spec.startswith("["):
-        ports = []
-        inner = spec.strip("[]")
-        for part in inner.split(","):
-            part = part.strip().lstrip("!")
-            sub = _parse_port_spec(part)
-            if sub:
-                ports.extend(sub)
-        return ports or None
-    # Range: 1024:65535
-    if ":" in spec:
-        parts = spec.split(":")
-        try:
-            lo = int(parts[0]) if parts[0] else 0
-            hi = int(parts[1]) if parts[1] else 65535
-            # Expand ranges up to a max of 50 ports to avoid huge lists
-            if (hi - lo) <= 50:
-                return list(range(lo, hi + 1))
-            else:
-                # Return lo and hi as representative ports only
-                return [lo, hi]
-        except ValueError:
-            return None
-    # Single port
     try:
-        return [int(spec)]
+        ipaddress.ip_network(spec, strict=False)
     except ValueError:
-        return None
+        raise UnsupportedRule(f"address:{spec}") from None
+    return spec
 
 
-def _parse_options(options_str: str) -> Dict[str, Any]:
-    """
-    Tokenise Snort rule options into a dict of keyword → value.
-    Handles quoted strings, parentheses, and semicolon-delimited fields.
-    """
-    result: Dict[str, List[str]] = {}
-    i = 0
-    s = options_str
-    n = len(s)
-
-    while i < n:
-        # Skip whitespace
-        while i < n and s[i] in (" ", "\t", "\n", "\r"):
-            i += 1
-        if i >= n:
-            break
-
-        # Read keyword (up to ':' or ';')
-        key_start = i
-        while i < n and s[i] not in (":", ";", " "):
-            i += 1
-        key = s[key_start:i].strip()
-        if not key:
-            i += 1
+def _split_unquoted(text: str, separator: str) -> List[str]:
+    """Split on a separator, ignoring separators that are inside quotes or escaped."""
+    parts, current, quoted, i = [], [], False, 0
+    while i < len(text):
+        char = text[i]
+        if char == "\\" and i + 1 < len(text):
+            current.append(text[i:i + 2])
+            i += 2
             continue
-
-        if i >= n or s[i] == ";":
-            # Boolean keyword with no value
-            result.setdefault(key, []).append("True")
-            i += 1
-            continue
-
-        if s[i] == ":":
-            i += 1  # consume ':'
-            # Skip whitespace after colon
-            while i < n and s[i] in (" ", "\t"):
-                i += 1
-
-            val_parts = []
-            while i < n and s[i] != ";":
-                if s[i] == '"':
-                    # Quoted string
-                    i += 1
-                    q_start = i
-                    while i < n and s[i] != '"':
-                        if s[i] == "\\" and i + 1 < n:
-                            i += 2
-                            continue
-                        i += 1
-                    val_parts.append(s[q_start:i])
-                    if i < n:
-                        i += 1  # closing quote
-                else:
-                    val_parts.append(s[i])
-                    i += 1
-
-            val = "".join(val_parts).strip()
-            result.setdefault(key, []).append(val)
-            if i < n:
-                i += 1  # consume ';'
-
-    return {k: v for k, v in result.items()}
-
-
-def _hex_content_to_str(content: str) -> Tuple[str, Optional[str]]:
-    """
-    Convert a Snort content string (which may contain |XX XX| hex escapes)
-    into a plain UTF-8 string and, if heavily binary, a hex magic_bytes string.
-    Returns (printable_string, optional_magic_hex).
-    """
-    pieces = []
-    magic_hex_parts = []
-    i = 0
-    all_hex = True
-    while i < len(content):
-        if content[i] == "|":
-            end = content.find("|", i + 1)
-            if end == -1:
-                pieces.append(content[i])
-                magic_hex_parts.append(content[i].encode().hex())
-                all_hex = False
-                i += 1
-            else:
-                hex_str = content[i + 1 : end].replace(" ", "")
-                try:
-                    b = bytes.fromhex(hex_str)
-                    decoded = b.decode("latin-1")
-                    pieces.append(decoded)
-                    magic_hex_parts.append(hex_str)
-                except Exception:
-                    pieces.append(content[i : end + 1])
-                    magic_hex_parts.append(content[i : end + 1])
-                i = end + 1
+        if char == '"':
+            quoted = not quoted
+        if char == separator and not quoted:
+            parts.append("".join(current))
+            current = []
         else:
-            pieces.append(content[i])
-            magic_hex_parts.append(content[i].encode().hex())
-            all_hex = False
-            i += 1
-
-    text = "".join(pieces)
-    # Determine if we should use magic_bytes (>50% non-printable)
-    printable = sum(1 for c in text if c.isprintable())
-    total = max(1, len(text))
-    if printable / total < 0.6:
-        return text, " ".join(magic_hex_parts)
-    return text, None
+            current.append(char)
+        i += 1
+    parts.append("".join(current))
+    return [p.strip() for p in parts if p.strip()]
 
 
-def _clean_pcre(pcre_val: str) -> Optional[str]:
+def _parse_options(options_str: str) -> List[Tuple[str, str]]:
+    """Split rule options into (keyword, raw value) pairs. Order matters for content modifiers."""
+    pairs = []
+    for option in _split_unquoted(options_str, ";"):
+        # "depth:4" is standard, but "depth 4" occurs in hand-written rules
+        key, value = re.match(r"([^\s:]+)\s*:?\s*(.*)", option, re.DOTALL).groups()
+        pairs.append((key.strip().lower(), value.strip()))
+    return pairs
+
+
+def _unquote(value: str) -> Tuple[bool, str]:
+    """Strip the quotes and leading "!" from a value. Returns (negated, text)."""
+    negated = value.startswith("!")
+    return negated, value.lstrip("!").strip().removeprefix('"').removesuffix('"')
+
+
+def _parse_int(value: str) -> int:
+    try:
+        return int(value.strip())
+    except ValueError:
+        # Usually a variable set by byte_extract
+        raise UnsupportedRule(f"non_numeric_value:{value}") from None
+
+
+def _apply_modifier(content: Dict[str, Any], name: str, value: str) -> None:
+    content[name] = True if name == "nocase" else _parse_int(value)
+
+
+def _parse_content(value: str) -> Tuple[Dict[str, Any], List[str]]:
+    """Parse `[!]"text"[,modifier [value]]...` into a content dict and any unknown modifiers."""
+    parts = _split_unquoted(value, ",")
+    if not parts:
+        raise UnsupportedRule("empty_content")
+    negated, text = _unquote(parts[0])
+    content: Dict[str, Any] = {"pattern": re.sub(r'\\([\\";:])', r"\1", text)}
+    if negated:
+        content["negated"] = True
+    unknown = []
+    for modifier in parts[1:]:  # Snort 3 style
+        name, _, argument = modifier.partition(" ")
+        if name in _CONTENT_MODIFIERS:
+            _apply_modifier(content, name, argument)
+        elif name not in _INFORMATIONAL and not name.startswith("fast_pattern"):
+            unknown.append(name)
+    return content, unknown
+
+
+def _clean_pcre(pcre_val: str) -> str:
     """
     Strip Snort PCRE delimiters (/pattern/flags) to a Python-compatible regex string.
     Snort flags: i (nocase), s (dotall), m (multiline), x (extended).
@@ -265,6 +250,8 @@ def _clean_pcre(pcre_val: str) -> Optional[str]:
         inline_flags += "s"
     if "m" in flags_str:
         inline_flags += "m"
+    if "x" in flags_str:
+        inline_flags += "x"
 
     if inline_flags:
         return f"(?{inline_flags}){pattern}"
@@ -305,141 +292,164 @@ def convert_rule(raw_rule: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]
     if not m:
         return None, "rule_parse_failed"
 
-    action    = m.group("action").lower()
-    proto     = m.group("proto").lower()
-    src_ip    = m.group("src_ip").strip()
-    src_port  = m.group("src_port").strip()
-    dst_ip    = m.group("dst_ip").strip()
-    dst_port  = m.group("dst_port").strip()
-    opts_str  = m.group("options")
-
     # Only support alert/log/drop – skip pass/sdrop
+    action = m.group("action").lower()
     if action not in ("alert", "log", "drop"):
         return None, f"unsupported_action:{action}"
 
-    opts = _parse_options(opts_str)
+    try:
+        rule_dict = _convert(m)
+        SignatureRule(**rule_dict)  # catches invalid regexes, hex and protocols here, not at runtime
+    except UnsupportedRule as exc:
+        return None, str(exc)
+    except ValidationError as exc:
+        return None, f"invalid_rule:{exc.errors()[0]['msg']}"
+    return rule_dict, None
 
-    # --- Extract required fields ---
-    sid_vals = opts.get("sid", [])
-    if not sid_vals:
-        return None, "no_sid"
-    sid = sid_vals[0].strip()
 
-    msg_vals = opts.get("msg", [])
-    name = msg_vals[0].strip() if msg_vals else f"Snort-SID-{sid}"
+def _convert(m: "re.Match[str]") -> Dict[str, Any]:
+    options = _parse_options(m.group("options"))
 
-    classtype_vals = opts.get("classtype", [])
-    classtype = classtype_vals[0].strip() if classtype_vals else "default"
+    def values(keyword: str) -> List[str]:
+        return [_unquote(v)[1] for k, v in options if k == keyword]
+
+    if not values("sid"):
+        raise UnsupportedRule("no_sid")
+    sid = values("sid")[0]
+    name = re.sub(r'\\([\\";:])', r"\1", (values("msg") or [f"Snort-SID-{sid}"])[0])
+    classtype = (values("classtype") or ["default"])[0]
     severity = CLASSTYPE_SEVERITY.get(classtype, "medium")
     category = CLASSTYPE_CATEGORY.get(classtype, "general")
 
-    # --- Build match block ---
-    match: Dict[str, Any] = {"protocol": proto}
+    # --- Header ---
+    if m.group("proto").lower() not in ("tcp", "udp", "icmp", "ip"):
+        # Snort 3 service rules (http, ssl, ...) and others have no packet-level equivalent
+        raise UnsupportedRule(f"protocol:{m.group('proto')}")
+    match: Dict[str, Any] = {"protocol": m.group("proto").lower()}
+    if m.group("dir") == "<>" and not (
+        m.group("src_ip") == m.group("dst_ip") and m.group("src_port") == m.group("dst_port")
+    ):
+        raise UnsupportedRule("bidirectional")
+    for side in ("source", "destination"):
+        prefix = "src" if side == "source" else "dst"
+        address = _parse_address(m.group(f"{prefix}_ip"))
+        if address:
+            match[f"{side}_ip"] = address
+        ports, port_range = _parse_ports(m.group(f"{prefix}_port"))
+        if ports and len(ports) == 1:
+            match[f"{side}_port"] = ports[0]
+        elif ports:
+            match[f"{side}_ports"] = ports
+        elif port_range:
+            match[f"{side}_port_range"] = list(port_range)
 
-    # Source port (used when flow is to_client / src is home_net)
-    src_ports = _parse_port_spec(src_port)
-    dst_ports = _parse_port_spec(dst_port)
+    # --- Options ---
+    contents: List[Dict[str, Any]] = []
+    regexes: List[str] = []
+    ignored: List[str] = []       # conditions that could not be expressed
+    uses_buffer = False
+    detection_filter = None
 
-    if dst_ports:
-        if len(dst_ports) == 1:
-            match["destination_port"] = dst_ports[0]
+    for key, value in options:
+        if key in _INFORMATIONAL:
+            continue
+        if key == "content":
+            content, unknown = _parse_content(value)
+            contents.append(content)
+            for modifier in unknown:
+                if _BUFFER_RE.match(modifier):
+                    uses_buffer = True
+                else:
+                    ignored.append(modifier)
+        elif key in _CONTENT_MODIFIERS and contents:  # Snort 2 style
+            _apply_modifier(contents[-1], key, value)
+        elif key == "isdataat":
+            args = [a.strip() for a in value.split(",")]
+            if "relative" in args and args[0].isdigit() and contents and not contents[-1].get("negated"):
+                # isdataat:N,relative means a byte exists N positions after the last match
+                contents[-1]["min_bytes_after"] = int(args[0])
+            else:
+                ignored.append(key)
+        elif key == "pcre":
+            negated, pattern = _unquote(value)
+            if negated:
+                ignored.append("negated pcre")
+            else:
+                regexes.append(_clean_pcre(pattern))
+        elif key in ("itype", "icode"):
+            if value.isdigit():
+                match["icmp_type" if key == "itype" else "icmp_code"] = int(value)
+            else:
+                ignored.append(key)
+        elif key == "flags":
+            letters = value.split(",")[0].strip().upper()
+            if letters and set(letters) <= set("FSRPAU"):
+                match["tcp_flags"] = {"exact": "".join(sorted(letters, key=_SCAPY_FLAG_ORDER.index))}
+            else:
+                ignored.append(key)
+        elif key == "flowbits":
+            parts = [p.strip() for p in value.split(",")]
+            operation, bit = parts[0].lower(), parts[1] if len(parts) > 1 else ""
+            target = {"set": "flowbits_set", "isset": "flowbits_isset"}.get(operation)
+            if target and bit and target not in match:
+                match[target] = bit
+            else:
+                ignored.append(f"flowbits:{operation}")
+        elif key == "detection_filter":
+            args = dict(part.split(None, 1) for part in value.split(",") if len(part.split(None, 1)) == 2)
+            if args.keys() >= {"track", "count", "seconds"}:
+                detection_filter = {
+                    "track": args["track"].strip(),
+                    "count": _parse_int(args["count"]),
+                    "seconds": _parse_int(args["seconds"]),
+                }
+            else:
+                ignored.append(key)
+        elif _BUFFER_RE.match(key):
+            uses_buffer = True
         else:
-            match["destination_ports"] = dst_ports
+            ignored.append(key)
 
-    if src_ports:
-        if len(src_ports) == 1:
-            match["source_port"] = src_ports[0]
-        elif not dst_ports:
-            # Put them as destination if that's all we have
-            match["destination_ports"] = src_ports
-
-    # --- Content keywords ---
-    contents = opts.get("content", [])
-    nocase_present = "nocase" in opts
-    content_strings: List[str] = []
-    magic_hex_parts: List[str] = []
-
-    for c in contents:
-        text, maybe_hex = _hex_content_to_str(c)
-        content_strings.append(text)
-        if maybe_hex:
-            magic_hex_parts.append(maybe_hex)
-
-    if content_strings:
-        nocase = nocase_present or any(
-            v == "True" for v in opts.get("nocase", [])
-        )
-        if len(content_strings) == 1:
-            match["content"] = {
-                "any_of": content_strings,
-                "nocase": nocase,
-            }
-        else:
-            match["content"] = {
-                "any_of": content_strings,
-                "nocase": nocase,
-            }
-
-    # First magic_bytes candidate (binary payload check)
-    if magic_hex_parts:
-        match["magic_bytes"] = magic_hex_parts[0].replace(" ", "")
-
-    # --- PCRE keyword ---
-    pcre_vals = opts.get("pcre", [])
-    if pcre_vals:
-        cleaned = _clean_pcre(pcre_vals[0])
-        if cleaned:
-            match["regex"] = cleaned
-
-    # --- ICMP type / code ---
-    itype_vals = opts.get("itype", [])
-    if itype_vals:
-        try:
-            match["icmp_type"] = int(itype_vals[0].strip())
-        except ValueError:
-            pass
-
-    icode_vals = opts.get("icode", [])
-    if icode_vals:
-        try:
-            match["icmp_code"] = int(icode_vals[0].strip())
-        except ValueError:
-            pass
-
-    # --- Flowbits keyword ---
-    flowbit_vals = opts.get("flowbits", [])
-    for fb_val in flowbit_vals:
-        parts = [p.strip() for p in fb_val.split(",")]
-        if len(parts) >= 2:
-            action, bit_name = parts[0].lower(), parts[1]
-            if action == "isset":
-                match["flowbits_isset"] = bit_name
-            elif action == "set":
-                match["flowbits_set"] = bit_name
+    if uses_buffer:
+        # Positions refer to the buffer, not the packet, so they would point at the wrong bytes
+        for content in contents:
+            for modifier in ("offset", "depth", "distance", "within"):
+                content.pop(modifier, None)
+    if contents:
+        match["contents"] = contents
+    if regexes:
+        match["regex"] = regexes[0] if len(regexes) == 1 else regexes
 
     # --- Build tags ---
+    revision = (values("rev") or ["N/A"])[0]
     tags: List[str] = [f"snort-sid:{sid}", f"classtype:{classtype}"]
-    rev_vals = opts.get("rev", [])
-    if rev_vals:
-        tags.append(f"rev:{rev_vals[0].strip()}")
-
-    ref_vals = opts.get("reference", [])
-    for ref in ref_vals[:2]:  # cap references
-        tags.append(f"ref:{ref.strip()[:60]}")
+    if values("rev"):
+        tags.append(f"rev:{revision}")
+    tags.extend(f"ref:{ref[:60]}" for ref in values("reference")[:2])  # cap references
 
     # --- Assemble rule dict ---
+    description = f"Imported from Snort community rules. SID:{sid} Rev:{revision}"
+    if ignored:
+        description += (
+            f". Disabled: unsupported condition(s) {', '.join(dict.fromkeys(ignored))}"
+            " would be ignored, causing false alerts"
+        )
     rule_dict: Dict[str, Any] = {
         "id":          f"SNT-{sid}",
         "name":        name,
-        "enabled":     True,
+        "enabled":     not ignored,
         "category":    category,
         "severity":    severity,
-        "description": f"Imported from Snort community rules. SID:{sid} Rev:{rev_vals[0] if rev_vals else 'N/A'}",
+        "description": description,
         "tags":        tags,
         "match":       match,
     }
-
-    return rule_dict, None
+    if detection_filter:
+        rule_dict["detection_filter"] = detection_filter
+    if m.group("src_ip") == "$HOME_NET" and m.group("dst_ip") != "$HOME_NET":
+        # Traffic leaving the protected network: the outside party is the attacker
+        rule_dict["attacker"] = "destination"
+    return rule_dict
 
 
 def import_rules_file(rules_path: str) -> SnortImportResult:
@@ -472,6 +482,8 @@ def import_rules_file(rules_path: str) -> SnortImportResult:
                 continue
             seen_sids.add(sid_val)
             result.converted.append(rule_dict)
+            if not rule_dict["enabled"]:
+                result.warnings.append(f"Line {lineno}: {rule_dict['id']} imported but disabled (unsupported conditions)")
 
     return result
 

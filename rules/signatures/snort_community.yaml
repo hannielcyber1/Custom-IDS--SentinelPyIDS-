@@ -13,10 +13,10 @@ rules:
   match:
     protocol: tcp
     source_port: 2589
-    content:
-      any_of:
-      - "2\0\0\0\x06\0\0\0Drives$\0,depth 16"
-      nocase: false
+    contents:
+    - pattern: 2|00 00 00 06 00 00 00|Drives|24 00|
+      depth: 16
+  attacker: destination
 - id: SNT-108
   name: MALWARE-BACKDOOR QAZ Worm Client Login access
   enabled: true
@@ -30,10 +30,8 @@ rules:
   match:
     protocol: tcp
     destination_port: 7597
-    content:
-      any_of:
-      - qazwsx.hsq
-      nocase: false
+    contents:
+    - pattern: qazwsx.hsq
 - id: SNT-110
   name: MALWARE-BACKDOOR netbus getinfo
   enabled: true
@@ -49,10 +47,8 @@ rules:
     destination_ports:
     - 12345
     - 12346
-    content:
-      any_of:
-      - "GetInfo\r"
-      nocase: false
+    contents:
+    - pattern: GetInfo|0D|
 - id: SNT-115
   name: MALWARE-BACKDOOR NetBus Pro 2.0 connection established
   enabled: true
@@ -66,12 +62,14 @@ rules:
   match:
     protocol: tcp
     source_port: 20034
-    content:
-      any_of:
-      - "BN\x10\0\x02\0,depth 6"
-      - "\x05\0,depth 2,offset 8"
-      nocase: false
     flowbits_isset: backdoor.netbus_2.connect
+    contents:
+    - pattern: BN|10 00 02 00|
+      depth: 6
+    - pattern: '|05 00|'
+      depth: 2
+      offset: 8
+  attacker: destination
 - id: SNT-117
   name: MALWARE-BACKDOOR Infector.1.x
   enabled: true
@@ -85,10 +83,10 @@ rules:
   - ref:nessus,11157
   match:
     protocol: tcp
-    content:
-      any_of:
-      - WHATISIT,depth 9
-      nocase: false
+    contents:
+    - pattern: WHATISIT
+      depth: 9
+  attacker: destination
 - id: SNT-118
   name: MALWARE-BACKDOOR SatansBackdoor.2.0.Beta
   enabled: true
@@ -102,11 +100,14 @@ rules:
   match:
     protocol: tcp
     source_port: 666
-    content:
-      any_of:
-      - 'Remote: ,depth 11,nocase'
-      - "You are connected to me.\r\nRemote: Ready for commands,distance 0,nocase"
-      nocase: false
+    contents:
+    - pattern: 'Remote|3A| '
+      depth: 11
+      nocase: true
+    - pattern: You are connected to me.|0D 0A|Remote|3A| Ready for commands
+      distance: 0
+      nocase: true
+  attacker: destination
 - id: SNT-119
   name: MALWARE-BACKDOOR Doly 2.0 access
   enabled: true
@@ -120,10 +121,10 @@ rules:
   match:
     protocol: tcp
     source_port: 6789
-    content:
-      any_of:
-      - Wtzup Use,depth 32
-      nocase: false
+    contents:
+    - pattern: Wtzup Use
+      depth: 32
+  attacker: destination
 - id: SNT-121
   name: MALWARE-BACKDOOR Infector 1.6 Client to Server Connection Request
   enabled: true
@@ -137,11 +138,311 @@ rules:
   - ref:nessus,11157
   match:
     protocol: tcp
+    source_ports:
+    - 1000
+    - 1001
+    - 1002
+    - 1003
+    - 1004
+    - 1005
+    - 1006
+    - 1007
+    - 1008
+    - 1009
+    - 1010
+    - 1011
+    - 1012
+    - 1013
+    - 1014
+    - 1015
+    - 1016
+    - 1017
+    - 1018
+    - 1019
+    - 1020
+    - 1021
+    - 1022
+    - 1023
+    - 1024
+    - 1025
+    - 1026
+    - 1027
+    - 1028
+    - 1029
+    - 1030
+    - 1031
+    - 1032
+    - 1033
+    - 1034
+    - 1035
+    - 1036
+    - 1037
+    - 1038
+    - 1039
+    - 1040
+    - 1041
+    - 1042
+    - 1043
+    - 1044
+    - 1045
+    - 1046
+    - 1047
+    - 1048
+    - 1049
+    - 1050
+    - 1051
+    - 1052
+    - 1053
+    - 1054
+    - 1055
+    - 1056
+    - 1057
+    - 1058
+    - 1059
+    - 1060
+    - 1061
+    - 1062
+    - 1063
+    - 1064
+    - 1065
+    - 1066
+    - 1067
+    - 1068
+    - 1069
+    - 1070
+    - 1071
+    - 1072
+    - 1073
+    - 1074
+    - 1075
+    - 1076
+    - 1077
+    - 1078
+    - 1079
+    - 1080
+    - 1081
+    - 1082
+    - 1083
+    - 1084
+    - 1085
+    - 1086
+    - 1087
+    - 1088
+    - 1089
+    - 1090
+    - 1091
+    - 1092
+    - 1093
+    - 1094
+    - 1095
+    - 1096
+    - 1097
+    - 1098
+    - 1099
+    - 1100
+    - 1101
+    - 1102
+    - 1103
+    - 1104
+    - 1105
+    - 1106
+    - 1107
+    - 1108
+    - 1109
+    - 1110
+    - 1111
+    - 1112
+    - 1113
+    - 1114
+    - 1115
+    - 1116
+    - 1117
+    - 1118
+    - 1119
+    - 1120
+    - 1121
+    - 1122
+    - 1123
+    - 1124
+    - 1125
+    - 1126
+    - 1127
+    - 1128
+    - 1129
+    - 1130
+    - 1131
+    - 1132
+    - 1133
+    - 1134
+    - 1135
+    - 1136
+    - 1137
+    - 1138
+    - 1139
+    - 1140
+    - 1141
+    - 1142
+    - 1143
+    - 1144
+    - 1145
+    - 1146
+    - 1147
+    - 1148
+    - 1149
+    - 1150
+    - 1151
+    - 1152
+    - 1153
+    - 1154
+    - 1155
+    - 1156
+    - 1157
+    - 1158
+    - 1159
+    - 1160
+    - 1161
+    - 1162
+    - 1163
+    - 1164
+    - 1165
+    - 1166
+    - 1167
+    - 1168
+    - 1169
+    - 1170
+    - 1171
+    - 1172
+    - 1173
+    - 1174
+    - 1175
+    - 1176
+    - 1177
+    - 1178
+    - 1179
+    - 1180
+    - 1181
+    - 1182
+    - 1183
+    - 1184
+    - 1185
+    - 1186
+    - 1187
+    - 1188
+    - 1189
+    - 1190
+    - 1191
+    - 1192
+    - 1193
+    - 1194
+    - 1195
+    - 1196
+    - 1197
+    - 1198
+    - 1199
+    - 1200
+    - 1201
+    - 1202
+    - 1203
+    - 1204
+    - 1205
+    - 1206
+    - 1207
+    - 1208
+    - 1209
+    - 1210
+    - 1211
+    - 1212
+    - 1213
+    - 1214
+    - 1215
+    - 1216
+    - 1217
+    - 1218
+    - 1219
+    - 1220
+    - 1221
+    - 1222
+    - 1223
+    - 1224
+    - 1225
+    - 1226
+    - 1227
+    - 1228
+    - 1229
+    - 1230
+    - 1231
+    - 1232
+    - 1233
+    - 1234
+    - 1235
+    - 1236
+    - 1237
+    - 1238
+    - 1239
+    - 1240
+    - 1241
+    - 1242
+    - 1243
+    - 1244
+    - 1245
+    - 1246
+    - 1247
+    - 1248
+    - 1249
+    - 1250
+    - 1251
+    - 1252
+    - 1253
+    - 1254
+    - 1255
+    - 1256
+    - 1257
+    - 1258
+    - 1259
+    - 1260
+    - 1261
+    - 1262
+    - 1263
+    - 1264
+    - 1265
+    - 1266
+    - 1267
+    - 1268
+    - 1269
+    - 1270
+    - 1271
+    - 1272
+    - 1273
+    - 1274
+    - 1275
+    - 1276
+    - 1277
+    - 1278
+    - 1279
+    - 1280
+    - 1281
+    - 1282
+    - 1283
+    - 1284
+    - 1285
+    - 1286
+    - 1287
+    - 1288
+    - 1289
+    - 1290
+    - 1291
+    - 1292
+    - 1293
+    - 1294
+    - 1295
+    - 1296
+    - 1297
+    - 1298
+    - 1299
+    - 1300
     destination_port: 146
-    content:
-      any_of:
-      - FC
-      nocase: false
+    contents:
+    - pattern: 'FC '
 - id: SNT-141
   name: MALWARE-BACKDOOR HackAttack 1.20 Connect
   enabled: true
@@ -155,10 +456,9 @@ rules:
   match:
     protocol: tcp
     source_port: 31785
-    content:
-      any_of:
-      - host
-      nocase: false
+    contents:
+    - pattern: host
+  attacker: destination
 - id: SNT-144
   name: PROTOCOL-FTP ADMw0rm ftp login attempt
   enabled: true
@@ -172,11 +472,12 @@ rules:
   match:
     protocol: tcp
     destination_port: 21
-    content:
-      any_of:
-      - USER,nocase
-      - w0rm,distance 1,nocase
-      nocase: false
+    contents:
+    - pattern: USER
+      nocase: true
+    - pattern: w0rm
+      distance: 1
+      nocase: true
     regex: (?ism)^USER\s+w0rm
 - id: SNT-146
   name: MALWARE-BACKDOOR NetSphere access
@@ -190,14 +491,13 @@ rules:
   - rev:13
   match:
     protocol: tcp
-    destination_ports:
+    source_ports:
     - 30100
     - 30101
     - 30102
-    content:
-      any_of:
-      - NetSphere
-      nocase: false
+    contents:
+    - pattern: NetSphere
+  attacker: destination
 - id: SNT-148
   name: MALWARE-BACKDOOR GateCrasher
   enabled: true
@@ -211,13 +511,18 @@ rules:
   match:
     protocol: tcp
     source_port: 6969
-    content:
-      any_of:
-      - GateCrasher,depth 11,nocase
-      - Server,distance 0,nocase
-      - On-Line...,distance 0,nocase
-      nocase: false
+    contents:
+    - pattern: GateCrasher
+      depth: 11
+      nocase: true
+    - pattern: Server
+      distance: 0
+      nocase: true
+    - pattern: On-Line...
+      distance: 0
+      nocase: true
     regex: (?ism)^GateCrasher\s+v\d+\x2E\d+\x2C\s+Server\s+On-Line\x2E\x2E\x2E
+  attacker: destination
 - id: SNT-149
   name: MALWARE-BACKDOOR Bionet 0.84-0.92 access
   enabled: true
@@ -231,10 +536,9 @@ rules:
   match:
     protocol: tcp
     source_port: 12349
-    content:
-      any_of:
-      - HELLO!!
-      nocase: false
+    contents:
+    - pattern: HELLO!!
+  attacker: destination
 - id: SNT-151
   name: MALWARE-BACKDOOR shaft client login attempt
   enabled: true
@@ -248,10 +552,8 @@ rules:
   match:
     protocol: tcp
     destination_port: 1
-    content:
-      any_of:
-      - 'login:'
-      nocase: false
+    contents:
+    - pattern: login|3A|
 - id: SNT-1508
   name: PROTOCOL-FTP CWD ~ attempt
   enabled: true
@@ -265,10 +567,9 @@ rules:
   match:
     protocol: tcp
     destination_port: 21
-    content:
-      any_of:
-      - CWD ~,nocase
-      nocase: false
+    contents:
+    - pattern: CWD ~
+      nocase: true
     regex: (?ism)^CWD\s+\~
 - id: SNT-382
   name: PROTOCOL-ICMP PING BSDtype
@@ -283,11 +584,10 @@ rules:
   - ref:arachnids,158
   match:
     protocol: icmp
-    content:
-      any_of:
-      - BJNM
-      nocase: false
     icmp_type: 8
+    contents:
+    - pattern: BJNM
+      depth: 4
 - id: SNT-384
   name: PROTOCOL-ICMP PING Windows
   enabled: true
@@ -301,11 +601,10 @@ rules:
   - ref:arachnids,154
   match:
     protocol: icmp
-    content:
-      any_of:
-      - abcdefghijklmnop
-      nocase: false
     icmp_type: 8
+    contents:
+    - pattern: abcdefghijklmnop
+      depth: 32
 - id: SNT-469
   name: PROTOCOL-ICMP PING Nmap
   enabled: true
@@ -319,11 +618,10 @@ rules:
   - ref:arachnids,162
   match:
     protocol: icmp
-    content:
-      any_of:
-      - CCCCCCCCCCCCCCCC
-      nocase: false
     icmp_type: 8
+    contents:
+    - pattern: CCCCCCCCCCCCCCCC
+      depth: 32
 - id: SNT-497
   name: PROTOCOL-ICMP Destination Unreachable Fragmentation Needed and DF bit was
     set
@@ -355,12 +653,10 @@ rules:
   match:
     protocol: tcp
     destination_port: 53
-    content:
-      any_of:
-      - "\t"
-      - "\0\t\0\x01"
-      nocase: false
-    magic_bytes: 09
+    contents:
+    - pattern: '|09|'
+      depth: 5
+    - pattern: '|00 09 00 01|'
 - id: SNT-544
   name: SERVER-MAIL SMTP HELO overflow attempt
   enabled: true
@@ -374,10 +670,10 @@ rules:
   match:
     protocol: tcp
     destination_port: 25
-    content:
-      any_of:
-      - HELO,nocase
-      nocase: false
+    contents:
+    - pattern: HELO
+      nocase: true
+      min_bytes_after: 500
     regex: (?ism)^HELO\s[^\n]{500}
 - id: SNT-1394
   name: SERVER-WEBAPP PHP code injection attempt
@@ -391,9 +687,14 @@ rules:
   - rev:13
   match:
     protocol: tcp
-    content:
-      any_of:
-      - <?php
+    destination_ports:
+    - 80
+    - 8080
+    - 8000
+    - 8888
+    - 3000
+    contents:
+    - pattern: <?php
       nocase: true
 - id: SNT-17329
   name: SERVER-WEBAPP PHP file include attempt
@@ -407,11 +708,16 @@ rules:
   - rev:8
   match:
     protocol: tcp
-    content:
-      any_of:
-      - http://
-      - .php?
+    destination_ports:
+    - 80
+    - 8080
+    - 8000
+    - 8888
+    - 3000
+    contents:
+    - pattern: .php?
       nocase: true
+    regex: (?i)\.php\?\S*=(https?|ftp):\/\/
 - id: SNT-19439
   name: SERVER-WEBAPP SQL injection attempt -- SELECT
   enabled: true
@@ -424,11 +730,16 @@ rules:
   - rev:6
   match:
     protocol: tcp
-    content:
-      any_of:
-      - SELECT,nocase
-      nocase: false
-    regex: (?is)SELECT.+FROM
+    destination_ports:
+    - 80
+    - 8080
+    - 8000
+    - 8888
+    - 3000
+    contents:
+    - pattern: SELECT
+      nocase: true
+    regex: (?i)^[A-Z]{3,7}\s\S*SELECT(%20|\+|\/\*)\S*FROM(%20|\+|\/\*)
 - id: SNT-1113
   name: SERVER-WEBAPP directory traversal attempt
   enabled: true
@@ -441,10 +752,14 @@ rules:
   - rev:10
   match:
     protocol: tcp
-    content:
-      any_of:
-      - ../
-      nocase: false
+    destination_ports:
+    - 80
+    - 8080
+    - 8000
+    - 8888
+    - 3000
+    contents:
+    - pattern: ../
 - id: SNT-19559
   name: INDICATOR-SCAN SSH brute force login attempt
   enabled: true
@@ -458,10 +773,13 @@ rules:
   match:
     protocol: tcp
     destination_port: 22
-    content:
-      any_of:
-      - SSH-
-      nocase: false
+    contents:
+    - pattern: SSH-
+      depth: 4
+  detection_filter:
+    track: by_src
+    count: 5
+    seconds: 60
 - id: SNT-25218
   name: INDICATOR-SCAN RDP brute force login attempt
   enabled: true
@@ -475,11 +793,16 @@ rules:
   match:
     protocol: tcp
     destination_port: 3389
-    content:
-      any_of:
-      - "\x03\0"
-      nocase: false
-    magic_bytes: '0300'
+    contents:
+    - pattern: '|03 00|'
+      depth: 2
+    - pattern: '|E0|'
+      offset: 5
+      depth: 1
+  detection_filter:
+    track: by_src
+    count: 5
+    seconds: 60
 - id: SNT-2261
   name: INDICATOR-SCAN SMB version check
   enabled: true
@@ -493,10 +816,9 @@ rules:
   match:
     protocol: tcp
     destination_port: 445
-    content:
-      any_of:
-      - ÿSMB
-      nocase: false
+    contents:
+    - pattern: '|ff|SMB'
+      depth: 8
 - id: SNT-687
   name: INDICATOR-SCAN Microsoft SQL Server login attempt
   enabled: true
@@ -510,11 +832,13 @@ rules:
   match:
     protocol: tcp
     destination_port: 1433
-    content:
-      any_of:
-      - "\x12\x01"
-      nocase: false
-    magic_bytes: '1201'
+    contents:
+    - pattern: '|12 01|'
+      depth: 2
+  detection_filter:
+    track: by_src
+    count: 5
+    seconds: 60
 - id: SNT-1295
   name: PROTOCOL-DNS large UDP DNS query
   enabled: true
@@ -528,11 +852,9 @@ rules:
   match:
     protocol: udp
     destination_port: 53
-    content:
-      any_of:
-      - "\0\0)"
-      nocase: false
-    magic_bytes: 000029
+    contents:
+    - pattern: '|00 00 29|'
+      depth: 3
 - id: SNT-648
   name: INDICATOR-SHELLCODE x86 NOOP slide attempt
   enabled: true
@@ -545,11 +867,8 @@ rules:
   - rev:14
   match:
     protocol: tcp
-    content:
-      any_of:
-      - "\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90"
-      nocase: false
-    magic_bytes: '90909090909090909090909090909090'
+    contents:
+    - pattern: '|90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90|'
 - id: SNT-652
   name: INDICATOR-SHELLCODE linux shellcode NOOP
   enabled: true
@@ -562,11 +881,8 @@ rules:
   - rev:8
   match:
     protocol: tcp
-    content:
-      any_of:
-      - "ë\x1F^\x89v\b1À\x88F\a\x89F\f°\v"
-      nocase: false
-    magic_bytes: eb1f5e89760831c088460789460cb00b
+    contents:
+    - pattern: '|eb 1f 5e 89 76 08 31 c0 88 46 07 89 46 0c b0 0b|'
 - id: SNT-10116
   name: MALWARE-BACKDOOR Poison Ivy variant connection attempt
   enabled: true
@@ -579,10 +895,9 @@ rules:
   - rev:3
   match:
     protocol: tcp
-    content:
-      any_of:
-      - ITSNOTME
-      nocase: false
+    contents:
+    - pattern: ITSNOTME
+  attacker: destination
 - id: SNT-17529
   name: MALWARE-BACKDOOR Metasploit payload handler connect
   enabled: true
@@ -596,10 +911,9 @@ rules:
   match:
     protocol: tcp
     destination_port: 4444
-    content:
-      any_of:
-      - üè
-      nocase: false
+    contents:
+    - pattern: '|fc e8|'
+      depth: 4
 - id: SNT-1201
   name: MALWARE-CNC IRC communication
   enabled: true
@@ -616,10 +930,10 @@ rules:
     - 6667
     - 6668
     - 6669
-    content:
-      any_of:
-      - PRIVMSG
+    contents:
+    - pattern: PRIVMSG
       nocase: true
+  attacker: destination
 - id: SNT-29420
   name: MALWARE-CNC User-Agent known malicious user agent string
   enabled: true
@@ -632,10 +946,11 @@ rules:
   - rev:4
   match:
     protocol: tcp
-    content:
-      any_of:
-      - 'User-Agent: Mozilla/4.0 (compatible; MSIE 6.0; Windows NT 5.1; SV1)'
+    contents:
+    - pattern: User-Agent|3a 20|Mozilla/4.0 (compatible|3b| MSIE 6.0|3b| Windows NT
+        5.1|3b| SV1)
       nocase: true
+  attacker: destination
 - id: SNT-35935
   name: PROTOCOL-DNS excessive DNS queries potential DGA
   enabled: true
@@ -649,11 +964,15 @@ rules:
   match:
     protocol: udp
     destination_port: 53
-    content:
-      any_of:
-      - "\x01\0\0\x01\0\0\0\0\0\0"
-      nocase: false
-    magic_bytes: '01000001000000000000'
+    contents:
+    - pattern: '|01 00 00 01 00 00 00 00 00 00|'
+      depth: 10
+      offset: 2
+  detection_filter:
+    track: by_src
+    count: 100
+    seconds: 60
+  attacker: destination
 - id: SNT-30754
   name: SERVER-WEBAPP WordPress login brute force
   enabled: true
@@ -667,12 +986,15 @@ rules:
   match:
     protocol: tcp
     destination_port: 80
-    content:
-      any_of:
-      - POST
-      - /wp-login.php
+    contents:
+    - pattern: POST
+    - pattern: /wp-login.php
       nocase: true
     regex: (?i)POST\s+\/wp-login\.php
+  detection_filter:
+    track: by_src
+    count: 5
+    seconds: 60
 - id: SNT-31975
   name: SERVER-WEBAPP Shellshock bash exploit attempt
   enabled: true
@@ -686,10 +1008,8 @@ rules:
   match:
     protocol: tcp
     destination_port: 80
-    content:
-      any_of:
-      - () {
-      nocase: false
+    contents:
+    - pattern: () {
 - id: SNT-41818
   name: SERVER-WEBAPP Apache Struts OGNL injection
   enabled: true
@@ -703,25 +1023,8 @@ rules:
   match:
     protocol: tcp
     destination_port: 8080
-    content:
-      any_of:
-      - '%{'
-      - java.lang.Runtime
+    contents:
+    - pattern: '%{'
+    - pattern: java.lang.Runtime
       nocase: true
-- id: SNT-42329
-  name: SERVER-WEBAPP EternalBlue MS17-010 SMB exploit
-  enabled: true
-  category: exploit
-  severity: critical
-  description: Imported from Snort community rules. SID:42329 Rev:5
-  tags:
-  - snort-sid:42329
-  - classtype:attempted-admin
-  - rev:5
-  match:
-    protocol: tcp
-    destination_port: 80
-    content:
-      any_of:
-      - Windows
-      nocase: false
+      distance: 0

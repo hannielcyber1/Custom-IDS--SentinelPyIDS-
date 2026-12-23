@@ -52,7 +52,7 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
 |:---:|
 | ![Live Intrusion Detection](docs/screenshots/live_detection_alerts.png) |
 
-| Rule Validation (56 Signatures + 4 Behavioral) | Available Interface Discovery |
+| Rule Validation (55 Signatures + 4 Behavioral) | Available Interface Discovery |
 |:---:|:---:|
 | ![Rule Validation](docs/screenshots/validate_rules.png) | ![Network Interfaces](docs/screenshots/network_interfaces.png) |
 
@@ -164,6 +164,7 @@ Convert native Snort `.rules` files into SentinelPy YAML:
 ```bash
 python main.py import-snort --rules path/to/community.rules
 ```
+Rules with conditions SentinelPy cannot check (such as `byte_test`) are imported but disabled, and the reason is written to their description.
 
 ### 7. Threat Intel Blocklist Update
 Download and index the latest malicious C2 / botnet IPs:
@@ -183,6 +184,7 @@ python main.py ips-unblock --ip 198.51.100.22
 # Flush all active firewall rules
 python main.py ips-clear
 ```
+This PC, its default gateway, `tuning.ip_whitelist` and `ips.never_block` are never blocked. Try `dry_run: true` first and review `ips-list` before blocking for real.
 
 ### 9. Autostart on Windows Boot / Login
 Configure SentinelPy to automatically launch with elevated Administrator privileges on boot (using Windows Task Scheduler without interactive UAC prompts):
@@ -227,7 +229,8 @@ Rules are stored in human-readable YAML format.
   match:
     protocol: tcp
     ports: [80, 443, 8080]
-    regex: "(?i)(union\\s+select|select.*from|or\\s+1=1|--\\s*$)"
+    url_decode: true   # test the URL-decoded payload
+    regex: "(?i)(union\\s+select|or\\s+1=1)"  # shortened, see the rule file
 
 # Deep Packet Inspection: Malware Executable Download (Binary Magic Bytes)
 - id: SPY-1006
@@ -249,6 +252,22 @@ Rules are stored in human-readable YAML format.
       - "evil-c2-server.com"
       - "tor2web"
 ```
+
+### Ordered Byte Patterns, Rate Limits and Block Target
+```yaml
+- id: SPY-9001
+  name: Example Backdoor Banner
+  severity: high
+  attacker: destination      # side the IPS blocks: source (default), destination or none
+  detection_filter: {track: by_src, count: 5, seconds: 60}  # alert after more than 5 matches
+  match:
+    protocol: tcp
+    contents:                # all must match; hex goes between pipes
+      - {pattern: "BN|10 00|", depth: 6}
+      - {pattern: "ready", nocase: true, distance: 0}
+```
+`contents` supports Snort's `offset`, `depth`, `distance`, `within` and `negated`. The simpler
+`content: {any_of: [...]}` matches when *any* of its strings occurs.
 
 ### Behavioral Anomaly Rule (`rules/behavioral/port_scan.yaml`)
 ```yaml
@@ -276,13 +295,10 @@ Rules are stored in human-readable YAML format.
 
 ## 🧪 Automated Testing
 
-Generate synthetic test PCAPs and run the automated test suite with `pytest`:
+Run the automated test suite with `pytest`:
 
 ```bash
-# Generate test PCAPs
-python tests/generate_test_pcaps.py
-
-# Run all unit and integration tests
+# Run all unit and integration tests (test PCAPs are generated automatically)
 pytest -v
 ```
 

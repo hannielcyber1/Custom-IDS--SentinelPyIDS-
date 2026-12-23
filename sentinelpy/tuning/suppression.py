@@ -39,18 +39,19 @@ class SuppressionEngine:
         if isinstance(config, dict):
             cfg = config
             self.enabled = cfg.get("enabled", True)
-            min_sev = cfg.get("min_severity", "informational").lower()
+            min_sev = (cfg.get("min_severity") or "informational").lower()
             self.min_severity_rank = SEVERITY_ORDER.get(min_sev, 0)
 
+            # A YAML key whose entries are all commented out loads as None, hence "or []".
             # Load IP whitelists
             self._networks = []
             self._exact_ips = set()
-            for entry in cfg.get("ip_whitelist", []):
+            for entry in cfg.get("ip_whitelist") or []:
                 self._add_ip_or_subnet(str(entry).strip())
 
             # Load rule suppressions
             self._rule_suppressions = []
-            for item in cfg.get("rule_suppressions", []):
+            for item in cfg.get("rule_suppressions") or []:
                 self._rule_suppressions.append(RuleSuppressionRule(
                     rule_id=item.get("rule_id", ""),
                     src_ip=item.get("src_ip"),
@@ -61,7 +62,7 @@ class SuppressionEngine:
 
             # Load port whitelists
             self._port_whitelists = []
-            for item in cfg.get("port_whitelists", []):
+            for item in cfg.get("port_whitelists") or []:
                 self._port_whitelists.append(PortWhitelistEntry(
                     protocol=item.get("protocol", "any").lower(),
                     port=int(item.get("port", 0)),
@@ -145,7 +146,7 @@ class SuppressionEngine:
                 src_match = (r_supp.src_ip is None) or (r_supp.src_ip == alert.src_ip)
                 dst_match = (r_supp.dst_ip is None) or (r_supp.dst_ip == alert.dst_ip)
                 port_match = True
-                if r_supp.ports and port:
+                if r_supp.ports:
                     port_match = port in r_supp.ports
 
                 if src_match and dst_match and port_match:
