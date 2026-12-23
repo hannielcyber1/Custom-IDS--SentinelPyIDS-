@@ -123,6 +123,18 @@ HOW TO OPEN & RUN:
       Double-click setup_autostart.bat in File Explorer!
 -------------------------------------------------------
 
+-------------------------------------------------------
+11. WEB DASHBOARD
+   Browse alerts, incidents and firewall blocks in your browser.
+   Read-only, and reachable from this computer only.
+
+   Command:
+   python main.py dashboard
+
+   Use another port:
+   python main.py dashboard --port 8051
+-------------------------------------------------------
+
 
 =======================================================
   RULES & ENGINES SUMMARY

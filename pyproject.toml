@@ -25,6 +25,9 @@ sentinelpy = "sentinelpy.cli:main"
 [tool.setuptools.packages.find]
 include = ["sentinelpy*"]
 
+[tool.setuptools.package-data]
+"sentinelpy.dashboard" = ["static/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
