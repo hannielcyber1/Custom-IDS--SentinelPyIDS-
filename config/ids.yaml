@@ -1,8 +1,10 @@
+# Put your own settings in config/local_ids.yaml instead of editing this file. It only needs the
+# settings you want to change, overrides the ones here, and is ignored by Git.
+
 sensor_id: "sentinelpy-lab"
 
 logging:
-  level: "INFO"
-  console_colors: true
+  level: "INFO"                # DEBUG | INFO | WARNING | ERROR
 
 rules:
   signatures_dir: "rules/signatures"
@@ -12,32 +14,19 @@ storage:
   database_path: "sentinelpy.db"
   jsonl_path: "alerts.jsonl"
   text_log_path: "ids_alerts.log"
-  retention_days: 30
+  retention_days: 0           # Delete alerts recorded more than this many days ago; 0 keeps all
 
+# The password is best kept out of files: set the SENTINELPY_SMTP_PASSWORD environment variable.
 email_alerts:
-  enabled: true
+  enabled: false
   smtp_server: "smtp.gmail.com"
   smtp_port: 587
   use_tls: true
-  sender_email: "omgddy@gmail.com"
-  sender_password: "YOUR_GMAIL_APP_PASSWORD" # Overridden by config/local_ids.yaml if present
-  admin_email: "hannielcurry@gmail.com"
+  sender_email: ""
+  sender_password: ""
+  admin_email: ""
   cooldown_seconds: 60
   notify_on_start_stop: true
-
-behavioral_defaults:
-  port_scan:
-    window_seconds: 10
-    threshold_unique_ports: 15
-  icmp_sweep:
-    window_seconds: 60
-    threshold_requests: 10
-  arp_flood:
-    window_seconds: 60
-    threshold_requests: 60
-  ssh_burst:
-    window_seconds: 60
-    threshold_attempts: 3
 
 flow_tracker:
   idle_timeout_seconds: 120

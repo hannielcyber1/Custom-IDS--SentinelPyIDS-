@@ -30,6 +30,11 @@ class AlertEvent:
     mitre_technique: Optional[str] = None
     classification: Optional[str] = None
 
+    @property
+    def epoch(self) -> float:
+        """The timestamp in seconds, for comparing alerts."""
+        return datetime.datetime.fromisoformat(self.timestamp).timestamp()
+
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 

@@ -4,6 +4,9 @@ Queries ip-api.com for autonomous system, ISP, and country metadata with in-memo
 """
 
 import ipaddress
+import queue
+import threading
+import time
 from typing import Dict, Any, Optional
 import requests
 
@@ -14,6 +17,9 @@ class GeoIPLookup:
         self.enabled = enabled
         self.timeout = timeout
         self._cache: Dict[str, Optional[Dict[str, Any]]] = {}
+        self._waiting: "queue.Queue[str]" = queue.Queue(maxsize=1000)
+        self._queued: set = set()
+        self._worker: Optional[threading.Thread] = None
 
     @staticmethod
     def is_private_or_loopback(ip: str) -> bool:
@@ -64,6 +70,33 @@ class GeoIPLookup:
         except Exception:
             self._cache[ip] = None
             return None
+
+    def lookup_nowait(self, ip: str) -> Optional[Dict[str, Any]]:
+        """
+        Returns what is known now and looks unknown addresses up in the background,
+        so that slow network requests never hold up packet processing.
+        """
+        if ip in self._cache:
+            return self._cache[ip]
+        if self.enabled and ip not in self._queued and not self.is_private_or_loopback(ip):
+            try:
+                self._waiting.put_nowait(ip)
+                self._queued.add(ip)
+            except queue.Full:
+                return None  # try again with a later packet
+            if self._worker is None:
+                self._worker = threading.Thread(target=self._work, daemon=True, name="sentinelpy-geoip")
+                self._worker.start()
+        return None
+
+    def _work(self) -> None:
+        while True:
+            ip = self._waiting.get()
+            if len(self._cache) >= 50000:  # bound memory
+                self._cache.clear()
+            self.lookup(ip)
+            self._queued.discard(ip)
+            time.sleep(1.4)  # ip-api.com allows 45 requests a minute
 
     def get_country_code(self, ip: str) -> Optional[str]:
         info = self.lookup(ip)

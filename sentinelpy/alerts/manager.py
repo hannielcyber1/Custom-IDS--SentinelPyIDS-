@@ -5,9 +5,7 @@ false positive suppression, MITRE ATT&CK attribution, attack classification,
 and storage dispatch.
 """
 
-import time
 import os
-from collections import defaultdict
 from typing import Dict, Any, Optional
 
 from sentinelpy.alerts.models import AlertEvent
@@ -62,7 +60,7 @@ class AlertManager:
         self.mitre_mapper = mitre_mapper or get_default_mapper()
         
         # Deduplication cache: (rule_id, src_ip, dst_ip) -> last_alert_time
-        self._last_alert_time: Dict[str, float] = defaultdict(float)
+        self._last_alert_time: Dict[str, float] = {}
 
     def emit(self, alert: AlertEvent) -> bool:
         """Processes, enriches, deduplicates, stores, and notifies on an alert."""
@@ -94,10 +92,15 @@ class AlertManager:
                 return False
 
         # 3. Check cooldown to prevent alert flooding
-        now = time.time()
+        # Compare alert times, not the clock, so that replayed captures behave like live traffic
+        now = alert.epoch
         dedup_key = f"{alert.rule_id}:{alert.src_ip}->{alert.dst_ip}"
-        if now - self._last_alert_time[dedup_key] < self.cooldown_seconds:
+        if abs(now - self._last_alert_time.get(dedup_key, float("-inf"))) < self.cooldown_seconds:
             return False
+        if len(self._last_alert_time) >= 10000:  # bound memory
+            self._last_alert_time = {
+                k: t for k, t in self._last_alert_time.items() if now - t < self.cooldown_seconds
+            }
         self._last_alert_time[dedup_key] = now
 
         # 4. Alert Correlation & Multi-Stage Attack Tracking
