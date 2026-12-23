@@ -91,8 +91,10 @@ class SignatureEngine:
 
     def triggers(self, rule: SignatureRule, record: PacketRecord) -> bool:
         """Whether the rule should alert: it matches, often enough if it has a detection_filter."""
-        if not self.matches(rule, record):
-            return False
+        return self.matches(rule, record) and self.exceeds_rate(rule, record)
+
+    def exceeds_rate(self, rule: SignatureRule, record: PacketRecord) -> bool:
+        """Counts a match. True unless the rule has a detection_filter that is not yet exceeded."""
         limit = rule.detection_filter
         if limit is None:
             return True

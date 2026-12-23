@@ -4,7 +4,7 @@ Defines Pydantic models for signature and behavioral rules.
 """
 
 import re
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import List, Literal, Optional, Tuple, Union, Dict, Any
 from pydantic import BaseModel, Field, field_validator
 
@@ -103,6 +103,24 @@ class SignatureMatch(BaseModel):
             except re.error as exc:
                 raise ValueError(f"Invalid regex {pattern!r}: {exc}") from exc
         return value
+
+    @cached_property
+    def inspects_payload(self) -> bool:
+        return bool(
+            self.content or self.contents or self.regex or self.magic_bytes or self.tls_sni
+            or self.ja3 or self.ja3_list or self.http_uri or self.http_user_agent or self.http_method
+        )
+
+    @cached_property
+    def needs_message_start(self) -> bool:
+        """Whether the rule refers to positions or fields at the beginning of a message."""
+        regexes = [self.regex] if isinstance(self.regex, str) else self.regex or []
+        return bool(
+            self.tls_sni or self.ja3 or self.ja3_list
+            or self.http_uri or self.http_user_agent or self.http_method
+            or any(c.offset is not None or c.depth is not None for c in self.contents or [])
+            or any("\\A" in r or "^" in r for r in regexes)
+        )
 
 class SignatureRule(BaseModel):
     id: str

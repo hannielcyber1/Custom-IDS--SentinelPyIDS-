@@ -30,6 +30,19 @@ class BehaviorEngine:
         # (rule_id, src_ip, dst_port) -> list of timestamps for connection attempts
         self._conn_burst_history: Dict[Tuple[str, str, int], List[float]] = defaultdict(list)
 
+    def forget_idle(self, now: float) -> None:
+        """Drops the history of hosts that were quiet for longer than any rule looks back."""
+        cutoff = now - max((rule.window_seconds for rule in self.rules), default=0)
+        for table in (
+            self._port_scan_history, self._icmp_history, self._arp_history, self._conn_burst_history
+        ):
+            for key in [k for k, h in table.items() if not h or self._time_of(h[-1]) < cutoff]:
+                del table[key]
+
+    @staticmethod
+    def _time_of(entry) -> float:
+        return entry[0] if isinstance(entry, tuple) else entry
+
     def observe(self, record: PacketRecord) -> List[AlertEvent]:
         """Observes a normalized packet and evaluates all active behavioral rules."""
         alerts: List[AlertEvent] = []

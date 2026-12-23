@@ -3,7 +3,7 @@ SentinelPy IDS - Stateful Flowbits Tracker
 Tracks stateful multi-packet detection flags (flowbits) scoped per flow key.
 """
 
-from typing import Dict, Set
+from typing import Container, Dict, Set
 from collections import defaultdict
 
 class FlowBitTracker:
@@ -33,6 +33,11 @@ class FlowBitTracker:
     def clear_flow(self, flow_key: str) -> None:
         """Clears all bits associated with the specified flow."""
         self._flow_bits.pop(flow_key, None)
+
+    def keep_only(self, active_flows: Container[str]) -> None:
+        """Drops the bits of all flows that are not active any more."""
+        for flow_key in [k for k in self._flow_bits if k not in active_flows]:
+            del self._flow_bits[flow_key]
 
     def get_bits(self, flow_key: str) -> Set[str]:
         """Returns a copy of active bits for the flow."""

@@ -31,6 +31,10 @@ def compute_ja3(payload_bytes: bytes) -> Optional[str]:
         if payload_bytes[0] != 0x16 or payload_bytes[5] != 0x01:
             return None
 
+        # A ClientHello split across packets would give a wrong fingerprint; wait for all of it
+        if len(payload_bytes) < 5 + int.from_bytes(payload_bytes[3:5], "big"):
+            return None
+
         # Handshake TLS Version at offset 9-10
         tls_version = int.from_bytes(payload_bytes[9:11], "big")
 

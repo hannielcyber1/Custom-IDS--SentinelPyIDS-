@@ -1,7 +1,7 @@
 """
 SentinelPy IDS/IPS - Main Engine Coordinator
 Orchestrates: normalization → GeoIP enrichment → IP reputation → flow tracking →
-flowbits → signature detection → behavioral detection → IPS blocking →
+TCP reassembly → signature detection → behavioral detection → IPS blocking →
 file extraction → metrics.
 """
 
@@ -10,10 +10,12 @@ import dataclasses
 import threading
 from typing import Optional, List
 
-from sentinelpy.core.packet_record import normalize_packet, PacketRecord
+from sentinelpy.core.packet_record import normalize_packet, with_payload, PacketRecord
 from sentinelpy.core.flow_tracker import FlowTracker
 from sentinelpy.core.flowbits import FlowBitTracker
+from sentinelpy.core.stream_reassembler import StreamReassembler, StreamUpdate
 from sentinelpy.rules.loader import RuleCatalog
+from sentinelpy.rules.models import SignatureRule
 from sentinelpy.detection.signature_engine import SignatureEngine
 from sentinelpy.detection.behavior_engine import BehaviorEngine
 from sentinelpy.alerts.manager import AlertManager
@@ -37,12 +39,15 @@ class SentinelEngine:
         ip_reputation: Optional[IPReputationChecker] = None,
         ips_blocker: Optional[IPSBlocker] = None,
         file_extractor: Optional[FileExtractor] = None,
+        reassembler: Optional[StreamReassembler] = None,
     ):
         self.catalog         = catalog
         self.alert_manager   = alert_manager
         self.metrics         = metrics
         self.flow_tracker    = flow_tracker or FlowTracker()
         self.flowbits        = FlowBitTracker()
+        self.reassembler     = reassembler or StreamReassembler()
+        self._last_cleanup   = 0.0
         self.signature_engine = SignatureEngine(sensor_id=sensor_id, flowbit_tracker=self.flowbits)
         self.behavior_engine  = BehaviorEngine(self.catalog.behavioral_rules, sensor_id=sensor_id)
         self.geoip           = geoip
@@ -75,7 +80,7 @@ class SentinelEngine:
             rule_id="SNT-EXTRACT-001",
             rule_name=f"FILE-EXTRACTION {meta['file_type']} Detected in Network Stream",
             detection_type="file-extraction",
-            severity="high",
+            severity=meta["severity"],
             src_ip=meta["src_ip"],
             dst_ip=meta["dst_ip"],
             protocol=meta["protocol"],
@@ -83,6 +88,8 @@ class SentinelEngine:
                 "file_path":   meta["file_path"],
                 "file_type":   meta["file_type"],
                 "size_bytes":  meta["size_bytes"],
+                "sha256":      meta["sha256"],
+                "complete":    meta["complete"],
                 "flow_key":    meta["flow_key"],
                 "extracted_at": meta["extracted_at"],
             },
@@ -152,19 +159,66 @@ class SentinelEngine:
                 rule_id=alert.rule_id,
             )
 
-    def _feed_extractor(self, record: PacketRecord):
-        """Feed packet payload into the file extractor for this flow."""
-        if not self.file_extractor or not record.payload_bytes:
-            return
-        meta = self.file_extractor.observe(
-            flow_key=record.flow_key,
+    def _feed_extractor(self, record: PacketRecord, update: StreamUpdate):
+        """Feed newly reassembled stream data into the file extractor."""
+        for meta in self.file_extractor.observe_stream(
+            stream_key=update.key,
             src_ip=record.src_ip,
             dst_ip=record.dst_ip,
-            protocol=record.protocol,
-            payload=record.payload_bytes,
-        )
-        if meta:
+            data=update.data,
+            restart=update.is_new_connection or update.lost_data,
+        ):
             self._emit_extraction_alert(meta)
+
+    def _inspect_signatures(self, record: PacketRecord, update: Optional[StreamUpdate]):
+        """Checks the packet by itself, then together with the data that preceded it."""
+        candidates = self.catalog.get_candidate_signatures(record)
+        matched = update.matched_rules if update else set()
+        for rule in candidates:
+            if self.signature_engine.matches(rule, record):
+                matched.add(rule.id)
+                self._on_signature_match(rule, record)
+
+        if not update or update.window == record.payload_bytes:
+            return  # nothing beyond this packet to look at
+        if update.window[:2] == b"\x17\x03":
+            return  # encrypted TLS data
+        stream_record = None
+        for rule in candidates:
+            if rule.id in matched or not rule.match.inspects_payload:
+                continue
+            if rule.match.needs_message_start and not update.from_message_start:
+                continue
+            if stream_record is None:
+                stream_record = with_payload(record, update.window)
+            if self.signature_engine.matches(rule, stream_record):
+                matched.add(rule.id)
+                self._on_signature_match(rule, stream_record)
+
+    def _on_signature_match(self, rule: SignatureRule, record: PacketRecord):
+        if not self.signature_engine.exceeds_rate(rule, record):
+            return
+        alert = self.signature_engine.build_alert(rule, record)
+        if self.ip_reputation and self.ip_reputation.enabled:
+            rep = self.ip_reputation.enrich_ip(record.src_ip)
+            if rep.is_malicious:
+                alert.evidence["threat_intel"] = rep.to_dict()
+        if self.alert_manager.emit(alert):
+            self.metrics.record_alert()
+            # IPS: block the attacking side if severity warrants it
+            self._maybe_block(alert, record, rule.attacker)
+        # Apply flowbits_set side-effect
+        self.signature_engine.apply_flowbits(rule, record)
+
+    def _clean_up(self, now: float):
+        """Every 30 s of traffic, drop the state of connections and hosts that went quiet."""
+        if 0 <= now - self._last_cleanup < 30:
+            return
+        self._last_cleanup = now
+        self.flow_tracker.expire_idle_flows(now)
+        self.reassembler.expire_idle(now, self.flow_tracker.idle_timeout)
+        self.flowbits.keep_only(self.flow_tracker.flows)
+        self.behavior_engine.forget_idle(now)
 
     # ------------------------------------------------------------------
     def process_packet(self, raw_pkt):
@@ -187,23 +241,17 @@ class SentinelEngine:
         # 4. Flow Tracking
         self.flow_tracker.update(record)
 
-        # 5. File Extraction (TCP stream reassembly)
-        self._feed_extractor(record)
+        self._clean_up(record.timestamp)
+        if "S" in record.tcp_flags and "A" not in record.tcp_flags:
+            self.flowbits.clear_flow(record.flow_key)  # new connection reusing the same ports
+
+        # 5. TCP Reassembly & File Extraction
+        update = self.reassembler.process(record)
+        if update and self.file_extractor:
+            self._feed_extractor(record, update)
 
         # 6. Signature-based Inspection
-        for rule in self.catalog.get_candidate_signatures(record):
-            if self.signature_engine.triggers(rule, record):
-                alert = self.signature_engine.build_alert(rule, record)
-                if self.ip_reputation and self.ip_reputation.enabled:
-                    rep = self.ip_reputation.enrich_ip(record.src_ip)
-                    if rep.is_malicious:
-                        alert.evidence["threat_intel"] = rep.to_dict()
-                if self.alert_manager.emit(alert):
-                    self.metrics.record_alert()
-                    # IPS: block the attacking side if severity warrants it
-                    self._maybe_block(alert, record, rule.attacker)
-                # Apply flowbits_set side-effect
-                self.signature_engine.apply_flowbits(rule, record)
+        self._inspect_signatures(record, update)
 
         # 7. Behavioral Anomaly Inspection
         for b_alert in self.behavior_engine.observe(record):
@@ -222,5 +270,8 @@ class SentinelEngine:
     def stop(self):
         """Cleanly stop background threads."""
         self._stop_event.set()
+        if self.file_extractor:
+            for meta in self.file_extractor.flush_all():
+                self._emit_extraction_alert(meta)
         if self.ips_blocker:
             self.ips_blocker.stop()

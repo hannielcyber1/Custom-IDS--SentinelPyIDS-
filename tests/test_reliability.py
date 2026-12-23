@@ -11,20 +11,14 @@ import yaml
 from scapy.all import ICMP, IP, TCP, Raw
 
 from sentinelpy import cli
-from sentinelpy.alerts.email_notifier import EmailNotifier
-from sentinelpy.alerts.manager import AlertManager
 from sentinelpy.core.packet_record import normalize_packet
 from sentinelpy.detection.signature_engine import SignatureEngine, match_contents
-from sentinelpy.engine import SentinelEngine
 from sentinelpy.enrichment.ip_reputation import IPReputationChecker
 from sentinelpy.ips import blocker as blocker_module
 from sentinelpy.ips.blocker import IPSBlocker
-from sentinelpy.monitoring.metrics import MetricsCollector
-from sentinelpy.rules.loader import RuleCatalog
 from sentinelpy.rules.models import ContentPattern, SignatureRule
 from sentinelpy.rules.snort_importer import convert_rule, import_rules_file
 from sentinelpy.storage.database import DatabaseStorage
-from sentinelpy.storage.jsonl_writer import JsonlWriter
 
 ME, REMOTE = "192.168.1.10", "93.184.216.34"
 
@@ -41,23 +35,6 @@ def incoming(data=b"", sport=80, dport=50000, flags="PA"):
 
 def http_get(query, src=ME):
     return outgoing(b"GET /item.php?" + query + b" HTTP/1.1\r\nHost: shop.test\r\n\r\n", src=src)
-
-
-@pytest.fixture
-def replay(tmp_path):
-    """Runs packets through the shipped rules and returns the IDs of the rules that alerted."""
-    def _replay(packets, **engine_options):
-        db = DatabaseStorage(str(tmp_path / "alerts.db"))
-        catalog = RuleCatalog()
-        catalog.load_from_directory("rules/signatures", "rules/behavioral")
-        manager = AlertManager(
-            db, JsonlWriter(str(tmp_path / "a.jsonl"), None), EmailNotifier({}), cooldown_seconds=0
-        )
-        engine = SentinelEngine(catalog, manager, MetricsCollector(), **engine_options)
-        for packet in packets:
-            engine.process_packet(packet)
-        return {a["rule_id"] for a in db.get_recent_alerts(10000)}
-    return _replay
 
 
 @pytest.fixture

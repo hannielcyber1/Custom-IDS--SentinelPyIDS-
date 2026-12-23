@@ -18,7 +18,7 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
                                          v
                        +----------------------------------+
                        |    Packet Normalization Layer    |
-                       |      (Canonical Record/Flow)     |
+                       |      & TCP Stream Reassembly     |
                        +--------+----------------+--------+
                                 |                |
                                 v                v
@@ -63,6 +63,7 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
 1. **Dual Detection Engines**:
    - **Signature Detection & Deep Packet Inspection (DPI)**: Evaluates packet headers, TCP flags, ports, payload regex (PCRE), binary magic byte signatures (e.g. `4D5A` Windows executables), and unencrypted TLS ClientHello Server Name Indication (SNI) on encrypted traffic.
    - **Behavioral Anomaly Detection**: Tracks rolling time-window counters for TCP port scans, ICMP ping sweeps, ARP floods, and SSH connection bursts.
+   - **TCP Stream Reassembly**: Signatures are matched against reassembled data, so attacks split across packets, reordered or retransmitted are still detected.
 2. **Deterministic PCAP Replay**:
    - Test and validate rules offline without requiring live network privileges.
 3. **Structured Storage & SIEM Export**:
@@ -75,7 +76,8 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
 6. **Active IPS Defense (Automated Firewall Drops)**:
    - Evaluates incoming alerts and drops malicious attacker traffic in real time via the native OS firewall (`netsh advfirewall` on Windows / `iptables` on Linux) with automatic time-based block expiration.
 7. **Network File Extraction Engine**:
-   - Performs TCP stream reassembly to extract transmitted files (PDF, PE/EXE, ZIP, Office OLE, images, ELF binaries) to disk for malware sandboxing and forensics.
+   - Extracts files (PDF, PE/EXE, ZIP, Office OLE, images, ELF binaries) from HTTP/1.x transfers and raw TCP streams, with their SHA-256 hash, for malware sandboxing and forensics. Handles chunked and gzip-encoded responses.
+   - Not covered: HTTPS and HTTP/2 traffic, and files inside multipart form uploads.
 8. **Stateful Flowbits Chaining**:
    - Links multi-stage cyber attacks across disparate packets in the same flow, enabling detection of phased exploit chains while suppressing false positives on isolated commands.
 9. **Encrypted Traffic Analysis & Threat Intelligence**:
