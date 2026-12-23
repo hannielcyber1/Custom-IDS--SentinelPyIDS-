@@ -7,8 +7,9 @@ import argparse
 import sys
 import os
 import yaml
+import threading
 import time
-from typing import Dict, Any
+from typing import Any, Dict, Optional, Tuple
 
 from sentinelpy import __version__
 from sentinelpy.rules.loader import RuleCatalog, RuleValidationError
@@ -49,16 +50,90 @@ BANNER = rf"""{TermColors.CYAN}{TermColors.BOLD}
                                                      Built by hannielcyber1
 {TermColors.RESET}"""
 
-def load_config(config_path: str = "config/ids.yaml") -> Dict[str, Any]:
-    # Prefer local uncommitted overrides if present
-    if config_path == "config/ids.yaml" and os.path.exists("config/local_ids.yaml"):
-        config_path = "config/local_ids.yaml"
-    if not os.path.exists(config_path):
-        return {}
-    with open(config_path, "r", encoding="utf-8") as f:
+LOCAL_CONFIG = "config/local_ids.yaml"
+
+def _read_yaml(path: str) -> Dict[str, Any]:
+    with open(path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f) or {}
     # A section whose settings are all commented out loads as None; treat it as absent.
     return {key: value for key, value in config.items() if value is not None}
+
+def _merge(base: Dict[str, Any], overrides: Dict[str, Any]) -> Dict[str, Any]:
+    merged = dict(base)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            value = _merge(merged[key], value)
+        merged[key] = value
+    return merged
+
+def load_config(config_path: str = "config/ids.yaml") -> Dict[str, Any]:
+    config = _read_yaml(config_path) if os.path.exists(config_path) else {}
+    # Private settings that are not committed override the shipped ones
+    if config_path == "config/ids.yaml" and os.path.exists(LOCAL_CONFIG):
+        config = _merge(config, _read_yaml(LOCAL_CONFIG))
+    return config
+
+def _set_up_logging(config: Dict[str, Any]) -> None:
+    level = str(config.get("logging", {}).get("level") or "INFO").upper()
+    package_logger = logging.getLogger("sentinelpy")
+    package_logger.setLevel(level if level in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL") else "INFO")
+    if not package_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("[%(levelname)s] %(name)s: %(message)s"))
+        package_logger.addHandler(handler)
+
+def _load_rules(config: Dict[str, Any]) -> Tuple[RuleCatalog, int, int]:
+    rules = config.get("rules", {})
+    catalog = RuleCatalog()
+    counts = catalog.load_from_directory(
+        rules.get("signatures_dir", "rules/signatures"), rules.get("behavioral_dir", "rules/behavioral")
+    )
+    return (catalog, *counts)
+
+def _build_alert_manager(config: Dict[str, Any], live: bool) -> AlertManager:
+    """Replays notify nobody and have no cooldown, so that every run gives the same result."""
+    storage = config.get("storage", {})
+    email = config.get("email_alerts", {})
+    tuning = config.get("tuning", {})
+    correlation = config.get("correlation", {})
+    return AlertManager(
+        db_storage=DatabaseStorage(storage.get("database_path", "sentinelpy.db")),
+        jsonl_writer=JsonlWriter(
+            jsonl_path=storage.get("jsonl_path", "alerts.jsonl"),
+            text_log_path=storage.get("text_log_path", "ids_alerts.log"),
+        ),
+        email_notifier=EmailNotifier(email if live else {}),
+        webhook_notifier=WebhookNotifier(config.get("webhook", {}) if live else {}),
+        cooldown_seconds=email.get("cooldown_seconds", 60.0) if live else 0.0,
+        sensor_name=config.get("sensor_id", "sentinelpy-lab"),
+        suppression_engine=SuppressionEngine(tuning) if tuning.get("enabled", True) else None,
+        correlator=AlertCorrelator(
+            window_seconds=correlation.get("window_seconds", 180.0),
+            incident_threshold=correlation.get("incident_threshold", 2),
+        ) if correlation.get("enabled", True) else None,
+    )
+
+def _build_file_extractor(config: Dict[str, Any]) -> Optional[FileExtractor]:
+    settings = config.get("file_extraction", {})
+    if not settings.get("enabled", False):
+        return None
+    return FileExtractor(
+        output_dir=settings.get("output_dir", "extractions"),
+        max_file_size_bytes=settings.get("max_file_size_mb", 10) * 1024 * 1024,
+    )
+
+def _start_retention(db: DatabaseStorage, days: int) -> None:
+    """Deletes alerts older than `days` now and once a day while running."""
+    if days <= 0:
+        return
+    def purge():
+        while True:
+            deleted = db.purge_older_than(days)
+            if deleted:
+                logging.getLogger("sentinelpy.storage").info(
+                    "Deleted %d alerts older than %d days", deleted, days)
+            time.sleep(24 * 3600)
+    threading.Thread(target=purge, daemon=True, name="sentinelpy-retention").start()
 
 def cmd_validate(args):
     print(BANNER)
@@ -160,47 +235,22 @@ def cmd_replay(args):
         sys.exit(1)
 
     config = load_config(args.config)
-    catalog = RuleCatalog()
-    sig_dir = config.get("rules", {}).get("signatures_dir", "rules/signatures")
-    behav_dir = config.get("rules", {}).get("behavioral_dir", "rules/behavioral")
-    catalog.load_from_directory(sig_dir, behav_dir)
-
+    _set_up_logging(config)
+    catalog, _, _ = _load_rules(config)
     metrics = MetricsCollector()
-    db = DatabaseStorage(config.get("storage", {}).get("database_path", "sentinelpy.db"))
-    writer = JsonlWriter(
-        jsonl_path=config.get("storage", {}).get("jsonl_path", "alerts.jsonl"),
-        text_log_path=config.get("storage", {}).get("text_log_path", "ids_alerts.log")
+    engine = SentinelEngine(
+        catalog,
+        _build_alert_manager(config, live=False),
+        metrics,
+        sensor_id=config.get("sensor_id", "sentinelpy-lab"),
+        file_extractor=_build_file_extractor(config),
     )
-    # In replay mode, disable email sending unless explicitly enabled
-    email_config = config.get("email_alerts", {}).copy()
-    email_config["enabled"] = False
-    notifier = EmailNotifier(email_config)
-    
-    tuning_cfg = config.get("tuning", {})
-    suppression_engine = SuppressionEngine(tuning_cfg) if tuning_cfg.get("enabled", True) else None
-
-    corr_cfg = config.get("correlation", {})
-    correlator = AlertCorrelator(
-        window_seconds=corr_cfg.get("window_seconds", 180.0),
-        incident_threshold=corr_cfg.get("incident_threshold", 2)
-    ) if corr_cfg.get("enabled", True) else None
-
-    alert_mgr = AlertManager(
-        db_storage=db,
-        jsonl_writer=writer,
-        email_notifier=notifier,
-        cooldown_seconds=0.0, # No cooldown in offline replay for complete deterministic validation
-        webhook_notifier=WebhookNotifier({}),  # disabled by default in replay
-        suppression_engine=suppression_engine,
-        correlator=correlator,
-    )
-    
-    engine = SentinelEngine(catalog, alert_mgr, metrics)
     replayer = PcapReplayer(pcap_path, metrics)
 
     print(f"{TermColors.CYAN}[*] Replaying PCAP capture: {pcap_path}{TermColors.RESET}")
     t0 = time.time()
-    packet_count = replayer.replay(engine.process_packet, max_packets=args.max_packets)
+    replayer.replay(engine.process_packet, max_packets=args.max_packets)
+    engine.stop()
     duration = max(0.001, time.time() - t0)
 
     stats = metrics.get_summary(active_flows=engine.flow_tracker.active_flows_count())
@@ -213,41 +263,16 @@ def cmd_replay(args):
 def cmd_run(args):
     print(BANNER)
     config = load_config(args.config)
+    _set_up_logging(config)
     sensor_id = config.get("sensor_id", "sentinelpy-lab")
-
-    catalog = RuleCatalog()
-    sig_dir = config.get("rules", {}).get("signatures_dir", "rules/signatures")
-    behav_dir = config.get("rules", {}).get("behavioral_dir", "rules/behavioral")
-    sig_count, behav_count = catalog.load_from_directory(sig_dir, behav_dir)
-
+    catalog, sig_count, behav_count = _load_rules(config)
     metrics = MetricsCollector()
-    db = DatabaseStorage(config.get("storage", {}).get("database_path", "sentinelpy.db"))
-    writer = JsonlWriter(
-        jsonl_path=config.get("storage", {}).get("jsonl_path", "alerts.jsonl"),
-        text_log_path=config.get("storage", {}).get("text_log_path", "ids_alerts.log")
-    )
+
+    alert_mgr = _build_alert_manager(config, live=True)
+    db, writer, notifier = alert_mgr.db, alert_mgr.writer, alert_mgr.notifier
     email_cfg = config.get("email_alerts", {})
-    notifier = EmailNotifier(email_cfg)
-
     tuning_cfg = config.get("tuning", {})
-    suppression_engine = SuppressionEngine(tuning_cfg) if tuning_cfg.get("enabled", True) else None
-
-    corr_cfg = config.get("correlation", {})
-    correlator = AlertCorrelator(
-        window_seconds=corr_cfg.get("window_seconds", 180.0),
-        incident_threshold=corr_cfg.get("incident_threshold", 2)
-    ) if corr_cfg.get("enabled", True) else None
-
-    alert_mgr = AlertManager(
-        db_storage=db,
-        jsonl_writer=writer,
-        email_notifier=notifier,
-        cooldown_seconds=email_cfg.get("cooldown_seconds", 60.0),
-        sensor_name=sensor_id,
-        webhook_notifier=WebhookNotifier(config.get("webhook", {})),
-        suppression_engine=suppression_engine,
-        correlator=correlator,
-    )
+    _start_retention(db, int(config.get("storage", {}).get("retention_days") or 0))
 
     flow_cfg = config.get("flow_tracker", {})
     flow_tracker = FlowTracker(
@@ -283,16 +308,6 @@ def cmd_run(args):
         )
         ips_blocker.start()
 
-    # File Extraction
-    ext_cfg = config.get("file_extraction", {})
-    file_extractor = None
-    if ext_cfg.get("enabled", False):
-        file_extractor = FileExtractor(
-            output_dir=ext_cfg.get("output_dir", "extractions"),
-            max_file_size_bytes=ext_cfg.get("max_file_size_mb", 10) * 1024 * 1024,
-            enabled=True,
-        )
-
     engine = SentinelEngine(
         catalog, alert_mgr, metrics,
         flow_tracker=flow_tracker,
@@ -300,7 +315,8 @@ def cmd_run(args):
         geoip=geoip,
         ip_reputation=ip_rep,
         ips_blocker=ips_blocker,
-        file_extractor=file_extractor,
+        file_extractor=_build_file_extractor(config),
+        alert_countries=geoip_cfg.get("geoip_alert_countries") or [],
     )
     capture = LiveCapture(interface=args.interface, metrics=metrics)
 
@@ -324,6 +340,7 @@ def cmd_run(args):
         print(f"\n{TermColors.RED}{TermColors.BOLD}[ERROR] Permission denied: You must run this command from an elevated prompt (Run as Administrator).{TermColors.RESET}")
     except KeyboardInterrupt:
         print(f"\n{TermColors.YELLOW}[*] Stopping SentinelPy IDS capture...{TermColors.RESET}")
+        engine.stop()
         if email_cfg.get("notify_on_start_stop", True):
             notifier.send_notification(
                 "SentinelPy Stopped",

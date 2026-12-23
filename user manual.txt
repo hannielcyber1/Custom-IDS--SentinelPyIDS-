@@ -142,9 +142,8 @@ HOW TO OPEN & RUN:
 =======================================================
 
   • Email Alerts:
-      Enabled: true
-      Sender: omgddy@gmail.com
-      Recipient: hannielcurry@gmail.com
+      Off by default. Set sender_email and admin_email in config\local_ids.yaml
+      and the password in the SENTINELPY_SMTP_PASSWORD environment variable.
       Alerts on: Medium, High, Critical severities
 
   • Active IPS Blocking:

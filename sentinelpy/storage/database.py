@@ -156,6 +156,18 @@ class DatabaseStorage:
             conn.close()
             return results
 
+    def purge_older_than(self, days: int) -> int:
+        """Deletes alerts recorded more than `days` days ago. Returns how many."""
+        # created_at, because alerts from replayed captures carry the old capture time
+        with self._lock:
+            conn = self._get_connection()
+            cursor = conn.execute(
+                "DELETE FROM alerts WHERE created_at < datetime('now', ?)", (f"-{int(days)} days",)
+            )
+            conn.commit()
+            conn.close()
+            return cursor.rowcount
+
     def get_alert_count(self) -> int:
         with self._lock:
             conn = self._get_connection()

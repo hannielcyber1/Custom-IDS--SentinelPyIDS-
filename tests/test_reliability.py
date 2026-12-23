@@ -50,7 +50,7 @@ def blocked(ips):
 
 @pytest.fixture
 def shipped_config(tmp_path):
-    """The committed config, with only the output paths and email redirected for the test."""
+    """The committed config, with only the output paths redirected for the test."""
     with open("config/ids.yaml", encoding="utf-8") as f:
         config = yaml.safe_load(f)
     config["storage"] = {
@@ -58,7 +58,6 @@ def shipped_config(tmp_path):
         "jsonl_path": str(tmp_path / "s.jsonl"),
         "text_log_path": str(tmp_path / "s.log"),
     }
-    config["email_alerts"]["enabled"] = False
     path = tmp_path / "ids.yaml"
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return str(path)

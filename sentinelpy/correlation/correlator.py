@@ -66,7 +66,7 @@ class AlertCorrelator:
         Correlates an alert into an active incident for the attacker IP.
         Returns: (Incident, is_new_or_escalated)
         """
-        now = time.time()
+        now = alert.epoch
         attacker = alert.src_ip
         phase = self.classify_attack_phase(alert)
 

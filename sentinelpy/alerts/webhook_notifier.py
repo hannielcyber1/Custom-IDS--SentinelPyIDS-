@@ -3,6 +3,7 @@ SentinelPy IDS - Webhook / Slack Alert Notifier
 Dispatches asynchronous JSON webhook notifications to Slack or generic SIEM receivers.
 """
 
+import logging
 import threading
 from typing import Dict, Any, Optional
 import requests
@@ -16,6 +17,8 @@ SEVERITY_RANKS = {
     "high": 3,
     "critical": 4,
 }
+
+logger = logging.getLogger("sentinelpy.webhook")
 
 class WebhookNotifier:
     """Sends asynchronous HTTP POST notifications for alert events."""
@@ -82,7 +85,7 @@ class WebhookNotifier:
     def _post_worker(self, alert: AlertEvent) -> None:
         try:
             payload = self._build_payload(alert)
-            requests.post(self.url, json=payload, timeout=5)
-        except Exception:
-            # Silent fallback to protect packet inspection loop
-            pass
+            requests.post(self.url, json=payload, timeout=5).raise_for_status()
+        except Exception as exc:
+            # Protect the packet loop. The message is left out because it contains the secret URL.
+            logger.warning("Could not send webhook alert (%s)", type(exc).__name__)

@@ -3,6 +3,8 @@ SentinelPy IDS - Email Alert Notifier
 Handles asynchronous SMTP dispatch for high-severity alerts with cooldown logic.
 """
 
+import logging
+import os
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -11,6 +13,10 @@ import time
 from typing import Dict, Any, Optional
 from collections import defaultdict
 
+logger = logging.getLogger("sentinelpy.email")
+
+PASSWORD_VARIABLE = "SENTINELPY_SMTP_PASSWORD"
+
 class EmailNotifier:
     def __init__(self, config: Dict[str, Any]):
         self.enabled = config.get("enabled", False)
@@ -18,10 +24,16 @@ class EmailNotifier:
         self.smtp_port = config.get("smtp_port", 587)
         self.use_tls = config.get("use_tls", True)
         self.sender_email = config.get("sender_email", "")
-        self.sender_password = config.get("sender_password", "")
+        self.sender_password = os.environ.get(PASSWORD_VARIABLE) or config.get("sender_password") or ""
         self.admin_email = config.get("admin_email", "")
         self.cooldown_seconds = config.get("cooldown_seconds", 60)
         self._last_alert_time: Dict[str, float] = defaultdict(float)
+        if self.enabled and not (self.sender_email and self.admin_email and self.sender_password):
+            logger.warning(
+                "Email alerts are enabled but not fully set up, so none will be sent. Set sender_email "
+                "and admin_email in config/local_ids.yaml and the password in %s.", PASSWORD_VARIABLE
+            )
+            self.enabled = False
 
     def should_alert(self, key: str) -> bool:
         if not self.enabled:
@@ -60,6 +72,6 @@ class EmailNotifier:
                 server.login(self.sender_email, self.sender_password)
             server.send_message(msg)
             server.quit()
-        except Exception:
-            # Silent fallback so network packet processing is never disrupted
-            pass
+        except Exception as exc:
+            # Never let a mail problem disrupt packet processing, but do report it
+            logger.warning("Could not send email via %s: %s", self.smtp_server, exc)

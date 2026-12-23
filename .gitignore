@@ -19,3 +19,6 @@ config/local_ids.yaml
 
 # Test PCAP captures (can be generated via tests/generate_test_pcaps.py)
 tests/pcaps/*.pcap
+
+# Files extracted from network traffic (may be malware)
+extractions/

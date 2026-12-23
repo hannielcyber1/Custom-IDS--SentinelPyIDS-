@@ -1,5 +1,7 @@
 # SentinelPy IDS
 
+[![Tests](https://github.com/hannielcyber1/Custom-IDS--SentinelPyIDS-/actions/workflows/tests.yml/badge.svg)](https://github.com/hannielcyber1/Custom-IDS--SentinelPyIDS-/actions/workflows/tests.yml)
+
 > **Author**: Built by **hannielcyber1**
 
 **SentinelPy IDS** is a modular Network Intrusion Detection System (NIDS) prototype built in Python and Scapy, designed for cybersecurity portfolio demonstration, home SOC labs, and defensive security engineering.
@@ -105,18 +107,19 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
 pip install -r requirements.txt
 ```
 
-### 3. Configure Email Alerts (Optional)
-Edit `config/ids.yaml` to update your notification settings:
+### 3. Your Own Settings (Optional)
+Create `config/local_ids.yaml` with only the settings you want to change. It overrides `config/ids.yaml` and is ignored by Git, so your addresses stay private:
 ```yaml
 email_alerts:
   enabled: true
-  smtp_server: "smtp.gmail.com"
-  smtp_port: 587
   sender_email: "your_email@gmail.com"
-  sender_password: "your_app_password"
   admin_email: "admin@example.com"
-  cooldown_seconds: 60
 ```
+Put the email password (for Gmail, an [app password](https://support.google.com/accounts/answer/185833)) in an environment variable rather than a file:
+```powershell
+setx SENTINELPY_SMTP_PASSWORD "your_app_password"
+```
+Open a new terminal afterwards. If email is enabled but incomplete, or sending fails, SentinelPy prints a warning.
 
 ---
 

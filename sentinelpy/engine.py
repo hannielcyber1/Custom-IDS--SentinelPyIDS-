@@ -8,7 +8,8 @@ file extraction → metrics.
 import time
 import dataclasses
 import threading
-from typing import Optional, List
+from datetime import datetime, timezone
+from typing import Iterable, Optional
 
 from sentinelpy.core.packet_record import normalize_packet, with_payload, PacketRecord
 from sentinelpy.core.flow_tracker import FlowTracker
@@ -40,6 +41,7 @@ class SentinelEngine:
         ips_blocker: Optional[IPSBlocker] = None,
         file_extractor: Optional[FileExtractor] = None,
         reassembler: Optional[StreamReassembler] = None,
+        alert_countries: Iterable[str] = (),
     ):
         self.catalog         = catalog
         self.alert_manager   = alert_manager
@@ -48,9 +50,11 @@ class SentinelEngine:
         self.flowbits        = FlowBitTracker()
         self.reassembler     = reassembler or StreamReassembler()
         self._last_cleanup   = 0.0
+        self._packet_time    = 0.0  # capture time of the current packet
         self.signature_engine = SignatureEngine(sensor_id=sensor_id, flowbit_tracker=self.flowbits)
         self.behavior_engine  = BehaviorEngine(self.catalog.behavioral_rules, sensor_id=sensor_id)
         self.geoip           = geoip
+        self.alert_countries = {country.upper() for country in alert_countries}
         self.ip_reputation   = ip_reputation
         self.ips_blocker     = ips_blocker
         self.file_extractor  = file_extractor
@@ -75,6 +79,12 @@ class SentinelEngine:
                 for meta in extractions:
                     self._emit_extraction_alert(meta)
 
+    def _emit(self, alert: AlertEvent) -> bool:
+        """Sends an alert on, dated by the traffic that caused it. True if it was not suppressed."""
+        if self._packet_time:
+            alert.timestamp = datetime.fromtimestamp(self._packet_time, timezone.utc).isoformat()
+        return self.alert_manager.emit(alert)
+
     def _emit_extraction_alert(self, meta: dict):
         alert = AlertEvent(
             rule_id="SNT-EXTRACT-001",
@@ -95,21 +105,39 @@ class SentinelEngine:
             },
             sensor=self.sensor_id,
         )
-        if self.alert_manager.emit(alert):
+        if self._emit(alert):
             self.metrics.record_alert()
 
     # ------------------------------------------------------------------
     def _enrich_geoip(self, record: PacketRecord) -> PacketRecord:
         if not self.geoip:
             return record
-        src_info = self.geoip.lookup(record.src_ip) or {}
-        dst_info = self.geoip.lookup(record.dst_ip) or {}
+        src_info = self.geoip.lookup_nowait(record.src_ip) or {}
+        dst_info = self.geoip.lookup_nowait(record.dst_ip) or {}
         return dataclasses.replace(
             record,
             src_country=src_info.get("countryCode"),
             dst_country=dst_info.get("countryCode"),
             src_isp=src_info.get("isp"),
         )
+
+    def _check_country(self, record: PacketRecord):
+        """Alerts on traffic from or to the configured countries. Never blocks."""
+        for country, direction in ((record.src_country, "source"), (record.dst_country, "destination")):
+            if country and country.upper() in self.alert_countries:
+                alert = AlertEvent(
+                    rule_id="SNT-GEO-001",
+                    rule_name=f"GEOIP Traffic Involving Watched Country ({country})",
+                    detection_type="geoip",
+                    severity="low",
+                    src_ip=record.src_ip,
+                    dst_ip=record.dst_ip,
+                    protocol=record.protocol,
+                    evidence={"country": country, "direction": direction, "target_port": record.dst_port},
+                    sensor=self.sensor_id,
+                )
+                if self._emit(alert):
+                    self.metrics.record_alert()
 
     def _check_ip_reputation(self, record: PacketRecord):
         if not self.ip_reputation or not self.ip_reputation.enabled:
@@ -137,7 +165,7 @@ class SentinelEngine:
                     },
                     sensor=self.sensor_id,
                 )
-                if self.alert_manager.emit(alert):
+                if self._emit(alert):
                     self.metrics.record_alert()
                 # Auto-block via IPS if enabled
                 if self.ips_blocker and self.ips_blocker.should_block("critical"):
@@ -203,7 +231,7 @@ class SentinelEngine:
             rep = self.ip_reputation.enrich_ip(record.src_ip)
             if rep.is_malicious:
                 alert.evidence["threat_intel"] = rep.to_dict()
-        if self.alert_manager.emit(alert):
+        if self._emit(alert):
             self.metrics.record_alert()
             # IPS: block the attacking side if severity warrants it
             self._maybe_block(alert, record, rule.attacker)
@@ -232,8 +260,11 @@ class SentinelEngine:
             self.metrics.record_packet(pkt_len, valid=False)
             return
 
+        self._packet_time = record.timestamp
+
         # 2. GeoIP Enrichment
         record = self._enrich_geoip(record)
+        self._check_country(record)
 
         # 3. IP Reputation / Blocklist check
         self._check_ip_reputation(record)
@@ -259,7 +290,7 @@ class SentinelEngine:
                 rep = self.ip_reputation.enrich_ip(record.src_ip)
                 if rep.is_malicious:
                     b_alert.evidence["threat_intel"] = rep.to_dict()
-            if self.alert_manager.emit(b_alert):
+            if self._emit(b_alert):
                 self.metrics.record_alert()
                 self._maybe_block(b_alert, record)
 
