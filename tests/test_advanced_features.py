@@ -79,8 +79,8 @@ def test_file_extraction_detection_and_dump():
         payload_chunk1 = b"%PDF-1.7\r\nstream data chunk one\r\n"
         payload_chunk2 = b"stream data chunk two %%EOF\r\n"
 
-        extractor.observe(flow_key, "10.0.0.1", "192.168.1.50", "tcp", payload_chunk1)
-        extractor.observe(flow_key, "10.0.0.1", "192.168.1.50", "tcp", payload_chunk2)
+        extractor.observe_stream(flow_key, "10.0.0.1", "192.168.1.50", payload_chunk1)
+        extractor.observe_stream(flow_key, "10.0.0.1", "192.168.1.50", payload_chunk2)
 
         # Force flush all flows
         extracted_files = extractor.flush_all()

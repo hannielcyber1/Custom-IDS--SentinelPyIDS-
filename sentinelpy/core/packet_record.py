@@ -3,10 +3,10 @@ SentinelPy IDS - Core Packet Normalization
 Converts raw Scapy packets into clean, immutable, normalized PacketRecord instances.
 """
 
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass, replace
+from typing import Any, Dict, Optional
 import time
-from scapy.all import IP, IPv6, TCP, UDP, ICMP, ARP, Raw
+from scapy.all import IP, IPv6, TCP, UDP, ICMP, ARP
 
 from sentinelpy.enrichment.ja3 import compute_ja3
 from sentinelpy.enrichment.http_parser import parse_http
@@ -23,6 +23,7 @@ class PacketRecord:
     src_port: Optional[int] = None
     dst_port: Optional[int] = None
     tcp_flags: str = ""
+    tcp_seq: Optional[int] = None
     icmp_type: Optional[int] = None
     icmp_code: Optional[int] = None
     arp_op: Optional[int] = None
@@ -94,6 +95,36 @@ def extract_tls_sni(payload: bytes) -> Optional[str]:
         return None
     return None
 
+def inspect_payload(
+    payload: bytes, protocol: str, src_port: Optional[int], dst_port: Optional[int]
+) -> Dict[str, Any]:
+    """Derives the payload fields of a PacketRecord (text, TLS and HTTP details)."""
+    fields: Dict[str, Any] = {
+        "payload_bytes": payload,
+        "payload_text": payload.decode(errors="ignore"),
+        "tls_sni": extract_tls_sni(payload),
+        "ja3": compute_ja3(payload),
+    }
+    if protocol == "tcp" and (dst_port in _HTTP_DST_PORTS or src_port in _HTTP_SRC_PORTS):
+        http = parse_http(payload) or {}
+        for name in ("method", "uri", "host", "user_agent"):
+            fields[f"http_{name}"] = http.get(name)
+    return fields
+
+def with_payload(record: PacketRecord, payload: bytes) -> PacketRecord:
+    """Copy of a record as if the packet had carried this payload."""
+    return replace(
+        record, **inspect_payload(payload, record.protocol, record.src_port, record.dst_port)
+    )
+
+def _payload_of(layer) -> bytes:
+    """
+    Bytes carried by a TCP/UDP/ICMP layer. Taken from the captured data, because Scapy parses
+    well-known protocols such as DNS into layers of their own instead of a Raw layer.
+    """
+    payload = layer.payload
+    return bytes(payload.original or bytes(payload))
+
 def normalize_packet(packet) -> Optional[PacketRecord]:
     """
     Safely inspects a raw Scapy packet and extracts normalized fields.
@@ -136,14 +167,8 @@ def normalize_packet(packet) -> Optional[PacketRecord]:
         tcp_flags = ""
         icmp_type = None
         icmp_code = None
-        payload_bytes = b""
-        payload_text = ""
-
-        ja3_hash = None
-        http_method = None
-        http_uri = None
-        http_host = None
-        http_user_agent = None
+        tcp_seq = None
+        payload = b""
 
         if packet.haslayer(TCP):
             protocol = "tcp"
@@ -151,40 +176,20 @@ def normalize_packet(packet) -> Optional[PacketRecord]:
             src_port = int(tcp.sport)
             dst_port = int(tcp.dport)
             tcp_flags = str(tcp.flags)
+            tcp_seq = int(tcp.seq)
+            payload = _payload_of(tcp)
         elif packet.haslayer(UDP):
             protocol = "udp"
             udp = packet[UDP]
             src_port = int(udp.sport)
             dst_port = int(udp.dport)
+            payload = _payload_of(udp)
         elif packet.haslayer(ICMP):
             protocol = "icmp"
             icmp = packet[ICMP]
             icmp_type = int(icmp.type)
             icmp_code = int(icmp.code)
-
-        # Extract Raw Payload if available
-        tls_sni = None
-        if packet.haslayer(Raw):
-            try:
-                payload_bytes = bytes(packet[Raw].load)
-                payload_text = payload_bytes.decode(errors="ignore")
-                tls_sni = extract_tls_sni(payload_bytes)
-                # JA3 fingerprint from TLS ClientHello
-                ja3_hash = compute_ja3(payload_bytes)
-                # HTTP parser for common web ports
-                if protocol == "tcp" and (
-                    dst_port in _HTTP_DST_PORTS or src_port in _HTTP_SRC_PORTS
-                ):
-                    http_info = parse_http(payload_bytes)
-                    if http_info:
-                        http_method = http_info.get("method")
-                        http_uri = http_info.get("uri")
-                        http_host = http_info.get("host")
-                        http_user_agent = http_info.get("user_agent")
-            except Exception:
-                payload_bytes = b""
-                payload_text = ""
-                tls_sni = None
+            payload = _payload_of(icmp)
 
         return PacketRecord(
             timestamp=pkt_time,
@@ -194,17 +199,11 @@ def normalize_packet(packet) -> Optional[PacketRecord]:
             src_port=src_port,
             dst_port=dst_port,
             tcp_flags=tcp_flags,
+            tcp_seq=tcp_seq,
             icmp_type=icmp_type,
             icmp_code=icmp_code,
             packet_length=pkt_len,
-            payload_bytes=payload_bytes,
-            payload_text=payload_text,
-            tls_sni=tls_sni,
-            ja3=ja3_hash,
-            http_method=http_method,
-            http_uri=http_uri,
-            http_host=http_host,
-            http_user_agent=http_user_agent,
+            **(inspect_payload(payload, protocol, src_port, dst_port) if payload else {}),
         )
 
     except Exception:
