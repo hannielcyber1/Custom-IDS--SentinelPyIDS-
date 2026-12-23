@@ -17,17 +17,18 @@ class BehaviorEngine:
         self.sensor_id = sensor_id
         
         # Internal state tracking:
-        # (src_ip, dst_ip) -> list of (timestamp, dst_port)
-        self._port_scan_history: Dict[Tuple[str, str], List[Tuple[float, int]]] = defaultdict(list)
+        # Every key starts with the rule ID so rules sharing a detector stay independent.
+        # (rule_id, src_ip, dst_ip) -> list of (timestamp, dst_port)
+        self._port_scan_history: Dict[Tuple[str, str, str], List[Tuple[float, int]]] = defaultdict(list)
         
-        # src_ip -> list of timestamps for ICMP Echo
-        self._icmp_history: Dict[str, List[float]] = defaultdict(list)
+        # (rule_id, src_ip) -> list of (timestamp, dst_ip) for ICMP Echo
+        self._icmp_history: Dict[Tuple[str, str], List[Tuple[float, str]]] = defaultdict(list)
         
-        # src_ip -> list of timestamps for ARP Requests
-        self._arp_history: Dict[str, List[float]] = defaultdict(list)
+        # (rule_id, src_ip) -> list of timestamps for ARP Requests
+        self._arp_history: Dict[Tuple[str, str], List[float]] = defaultdict(list)
         
-        # (src_ip, dst_port) -> list of timestamps for connection attempts
-        self._conn_burst_history: Dict[Tuple[str, int], List[float]] = defaultdict(list)
+        # (rule_id, src_ip, dst_port) -> list of timestamps for connection attempts
+        self._conn_burst_history: Dict[Tuple[str, str, int], List[float]] = defaultdict(list)
 
     def observe(self, record: PacketRecord) -> List[AlertEvent]:
         """Observes a normalized packet and evaluates all active behavioral rules."""
@@ -44,8 +45,11 @@ class BehaviorEngine:
 
             # 1. Unique Destination Ports (TCP Port Scan Detector)
             if detector == "unique_destination_ports":
-                if record.protocol == "tcp" and record.dst_port is not None:
-                    key = (record.src_ip, record.dst_ip)
+                # Only probes count: SYN, NULL, FIN and Xmas scans carry neither ACK nor RST,
+                # while a server's replies to a client's many ephemeral ports always do.
+                is_probe = "A" not in record.tcp_flags and "R" not in record.tcp_flags
+                if record.protocol == "tcp" and record.dst_port is not None and is_probe:
+                    key = (rule.id, record.src_ip, record.dst_ip)
                     history = self._port_scan_history[key]
                     # Prune entries outside the time window
                     history = [(t, p) for (t, p) in history if t >= cutoff]
@@ -73,16 +77,21 @@ class BehaviorEngine:
                         # Reset window history after alert
                         self._port_scan_history[key] = []
 
-            # 2. ICMP Echo Burst (Ping Sweep Detector)
-            elif detector == "icmp_echo_burst":
+            # 2. ICMP Echo Burst (many pings) / Ping Sweep (pings to many hosts)
+            elif detector in ("icmp_echo_burst", "icmp_host_sweep"):
                 if record.protocol == "icmp" and record.icmp_type == 8:
-                    history = self._icmp_history[record.src_ip]
-                    history = [t for t in history if t >= cutoff]
-                    history.append(now)
-                    self._icmp_history[record.src_ip] = history
+                    key = (rule.id, record.src_ip)
+                    history = self._icmp_history[key]
+                    history = [(t, dst) for (t, dst) in history if t >= cutoff]
+                    history.append((now, record.dst_ip))
+                    self._icmp_history[key] = history
 
-                    min_req = rule.threshold.get("minimum_requests", 10)
-                    if len(history) >= min_req:
+                    hosts = {dst for (_, dst) in history}
+                    if detector == "icmp_host_sweep":
+                        reached = len(hosts) >= rule.threshold.get("minimum_unique_hosts", 10)
+                    else:
+                        reached = len(history) >= rule.threshold.get("minimum_requests", 10)
+                    if reached:
                         alerts.append(AlertEvent(
                             rule_id=rule.id,
                             rule_name=rule.name,
@@ -93,19 +102,21 @@ class BehaviorEngine:
                             protocol="icmp",
                             evidence={
                                 "icmp_echo_requests": len(history),
+                                "unique_hosts": len(hosts),
                                 "window_seconds": window
                             },
                             sensor=self.sensor_id
                         ))
-                        self._icmp_history[record.src_ip] = []
+                        self._icmp_history[key] = []
 
             # 3. ARP Request Burst (ARP Scan / Poisoning Detector)
             elif detector == "arp_request_burst":
                 if record.protocol == "arp" and record.arp_op == 1:
-                    history = self._arp_history[record.src_ip]
+                    key = (rule.id, record.src_ip)
+                    history = self._arp_history[key]
                     history = [t for t in history if t >= cutoff]
                     history.append(now)
-                    self._arp_history[record.src_ip] = history
+                    self._arp_history[key] = history
 
                     min_req = rule.threshold.get("minimum_requests", 60)
                     if len(history) >= min_req:
@@ -123,7 +134,7 @@ class BehaviorEngine:
                             },
                             sensor=self.sensor_id
                         ))
-                        self._arp_history[record.src_ip] = []
+                        self._arp_history[key] = []
 
             # 4. Port Connection Burst (e.g. SSH Brute Force Detector)
             elif detector == "port_connection_burst":
@@ -131,7 +142,7 @@ class BehaviorEngine:
                 if record.protocol == "tcp" and record.dst_port == target_port:
                     # Check for SYN flag (connection initiation)
                     if "S" in record.tcp_flags and "A" not in record.tcp_flags:
-                        key = (record.src_ip, target_port)
+                        key = (rule.id, record.src_ip, target_port)
                         history = self._conn_burst_history[key]
                         history = [t for t in history if t >= cutoff]
                         history.append(now)

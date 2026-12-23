@@ -128,7 +128,7 @@ HOW TO OPEN & RUN:
   RULES & ENGINES SUMMARY
 =======================================================
 
-  Signature Rules  : 56 active
+  Signature Rules  : 55 active
   Behavioral Models: 4 active
 
   Rule Files:

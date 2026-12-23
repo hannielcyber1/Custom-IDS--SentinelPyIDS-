@@ -16,7 +16,7 @@ from sentinelpy.rules.snort_importer import import_snort_rules
 from sentinelpy.alerts.webhook_notifier import WebhookNotifier
 from sentinelpy.enrichment.geoip import GeoIPLookup
 from sentinelpy.enrichment.ip_reputation import IPReputationChecker
-from sentinelpy.ips.blocker import IPSBlocker
+from sentinelpy.ips.blocker import IPSBlocker, detect_local_addresses
 from sentinelpy.extraction.file_extractor import FileExtractor
 from sentinelpy.storage.database import DatabaseStorage
 from sentinelpy.storage.jsonl_writer import JsonlWriter
@@ -56,7 +56,9 @@ def load_config(config_path: str = "config/ids.yaml") -> Dict[str, Any]:
     if not os.path.exists(config_path):
         return {}
     with open(config_path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+        config = yaml.safe_load(f) or {}
+    # A section whose settings are all commented out loads as None; treat it as absent.
+    return {key: value for key, value in config.items() if value is not None}
 
 def cmd_validate(args):
     print(BANNER)
@@ -273,6 +275,11 @@ def cmd_run(args):
             auto_block_severities=ips_cfg.get("auto_block_severities", ["critical", "high"]),
             enabled=True,
             dry_run=ips_cfg.get("dry_run", False),
+            never_block=(
+                detect_local_addresses()
+                + (ips_cfg.get("never_block") or [])
+                + (tuning_cfg.get("ip_whitelist") or [])
+            ),
         )
         ips_blocker.start()
 
@@ -429,7 +436,8 @@ def cmd_ips_list(args):
         print(f"{TermColors.YELLOW}No active firewall blocks recorded.{TermColors.RESET}")
         return
     for b in blocks:
-        print(f"  {TermColors.RED}[BLOCKED]{TermColors.RESET} {TermColors.BOLD}{b['ip']:16s}{TermColors.RESET} | Reason: {b.get('reason', '')} (Rule: {b.get('rule_id', 'N/A')})")
+        label = f"{TermColors.YELLOW}[DRY-RUN]" if b.get("dry_run") else f"{TermColors.RED}[BLOCKED]"
+        print(f"  {label}{TermColors.RESET} {TermColors.BOLD}{b['ip']:16s}{TermColors.RESET} | Reason: {b.get('reason', '')} (Rule: {b.get('rule_id', 'N/A')})")
         print(f"    Blocked At: {b['blocked_at']} | Expires: {b['expires_at']}\n")
 
 
@@ -445,7 +453,7 @@ def cmd_ips_unblock(args):
     if success:
         print(f"{TermColors.GREEN}[+] Successfully unblocked {ip}{TermColors.RESET}")
     else:
-        print(f"{TermColors.YELLOW}[!] Could not unblock {ip} (or already unblocked){TermColors.RESET}")
+        print(f"{TermColors.YELLOW}[!] Could not unblock {ip} (run as Administrator, then try again){TermColors.RESET}")
 
 
 def cmd_ips_clear(args):

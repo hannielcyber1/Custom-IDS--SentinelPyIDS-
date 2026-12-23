@@ -3,18 +3,105 @@ SentinelPy IDS - Signature Detection Engine
 Evaluates packet records against indexed candidate signature rules.
 """
 
+import ipaddress
 import re
-from typing import List, Optional, Dict, Pattern
-from sentinelpy.rules.models import SignatureRule, ContentMatch, TcpFlagsMatch
+from collections import deque
+from typing import Deque, List, Optional, Dict, Pattern, Tuple
+from sentinelpy.rules.models import (
+    SignatureRule, ContentMatch, ContentPattern, TcpFlagsMatch, pattern_to_bytes,
+)
 from sentinelpy.core.packet_record import PacketRecord
 from sentinelpy.core.flowbits import FlowBitTracker
 from sentinelpy.alerts.models import AlertEvent
+
+_URL_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
+
+def _url_decode(text: str) -> str:
+    """Decodes %XX and "+". Much faster than urllib on the binary data an IDS mostly sees."""
+    text = text.replace("+", " ")
+    for _ in range(2):  # twice, because double encoding (%2527) is a common filter bypass
+        if "%" in text:
+            text = _URL_ESCAPE.sub(lambda m: chr(int(m[1], 16)), text)
+    return text
+
+def _ip_matches(spec: str, ip: str) -> bool:
+    """Compares an address with an exact IP or a CIDR network."""
+    if "/" not in spec:
+        return spec == ip
+    try:
+        return ipaddress.ip_address(ip) in ipaddress.ip_network(spec, strict=False)
+    except ValueError:
+        return False
+
+def match_contents(patterns: List[ContentPattern], payload: bytes) -> bool:
+    """Checks that all patterns occur in the payload, honouring Snort's positional modifiers."""
+    lowered = payload.lower()
+    dead_ends = set()
+
+    def search(index: int, cursor: int) -> bool:
+        if index == len(patterns):
+            return True
+        if (index, cursor) in dead_ends:
+            return False
+        item = patterns[index]
+        needle = pattern_to_bytes(item.pattern)
+        haystack = payload
+        if item.nocase:
+            needle, haystack = needle.lower(), lowered
+
+        if item.is_relative:
+            start, length = cursor + (item.distance or 0), item.within
+        else:
+            start, length = item.offset or 0, item.depth
+        end = len(payload) if length is None else max(0, start + length)
+        start = max(0, start)
+
+        found = haystack.find(needle, start, end)
+        if item.negated:
+            if found == -1 and search(index + 1, cursor):
+                return True
+        else:
+            # The earliest hit leaves the most room for what follows. Later hits only
+            # matter when the next pattern has to stay close to this one.
+            following = patterns[index + 1] if index + 1 < len(patterns) else None
+            retry = following is not None and following.is_relative and (
+                following.within is not None or following.negated
+            )
+            while found != -1:
+                after = found + len(needle)
+                if len(payload) - after < (item.min_bytes_after or 0):
+                    break
+                if search(index + 1, after):
+                    return True
+                if not retry:
+                    break
+                found = haystack.find(needle, found + 1, end)
+        dead_ends.add((index, cursor))
+        return False
+
+    return search(0, 0)
 
 class SignatureEngine:
     def __init__(self, sensor_id: str = "sentinelpy-lab", flowbit_tracker: Optional[FlowBitTracker] = None):
         self.sensor_id = sensor_id
         self._regex_cache: Dict[str, Pattern] = {}
         self.flowbits = flowbit_tracker or FlowBitTracker()
+        # (rule id, tracked IP) -> times of recent matches, for rules with a detection_filter
+        self._match_times: Dict[Tuple[str, str], Deque[float]] = {}
+
+    def triggers(self, rule: SignatureRule, record: PacketRecord) -> bool:
+        """Whether the rule should alert: it matches, often enough if it has a detection_filter."""
+        if not self.matches(rule, record):
+            return False
+        limit = rule.detection_filter
+        if limit is None:
+            return True
+        key = (rule.id, record.src_ip if limit.track == "by_src" else record.dst_ip)
+        if key not in self._match_times and len(self._match_times) >= 10000:
+            del self._match_times[next(iter(self._match_times))]  # bound memory: drop the oldest
+        times = self._match_times.setdefault(key, deque(maxlen=limit.count + 1))
+        times.append(record.timestamp)
+        return len(times) > limit.count and record.timestamp - times[0] <= limit.seconds
 
     def matches(self, rule: SignatureRule, record: PacketRecord) -> bool:
         """Evaluates whether the record satisfies all conditions of the signature rule."""
@@ -25,20 +112,30 @@ class SignatureEngine:
             return False
 
         # 2. Source / Destination IP
-        if match.source_ip and match.source_ip != record.src_ip:
+        if match.source_ip and not _ip_matches(match.source_ip, record.src_ip):
             return False
-        if match.destination_ip and match.destination_ip != record.dst_ip:
+        if match.destination_ip and not _ip_matches(match.destination_ip, record.dst_ip):
             return False
 
-        # 3. Source Port
+        # 3. Source Port(s)
         if match.source_port is not None and match.source_port != record.src_port:
             return False
+        if match.source_ports and record.src_port not in match.source_ports:
+            return False
+        if match.source_port_range:
+            low, high = match.source_port_range
+            if record.src_port is None or not low <= record.src_port <= high:
+                return False
 
         # 4. Destination Port(s)
         if match.destination_port is not None and match.destination_port != record.dst_port:
             return False
         if match.destination_ports and (record.dst_port not in match.destination_ports):
             return False
+        if match.destination_port_range:
+            low, high = match.destination_port_range
+            if record.dst_port is None or not low <= record.dst_port <= high:
+                return False
 
         # 4b. Either Source or Destination Port(s)
         if match.ports:
@@ -89,14 +186,23 @@ class SignatureEngine:
                     if target != search_text:
                         return False
 
+        # 7b. Ordered byte patterns (all required)
+        if match.contents and not match_contents(match.contents, record.payload_bytes):
+            return False
+
         # 8. Deep Packet Inspection: Regular Expression (PCRE/Regex)
         if match.regex:
-            if not record.payload_text:
+            # latin-1 maps every byte to one character, so \xHH in a regex means that byte
+            text = record.payload_bytes.decode("latin-1") or record.payload_text
+            if not text:
                 return False
-            if match.regex not in self._regex_cache:
-                self._regex_cache[match.regex] = re.compile(match.regex)
-            if not self._regex_cache[match.regex].search(record.payload_text):
-                return False
+            if match.url_decode:
+                text = _url_decode(text)
+            for pattern in [match.regex] if isinstance(match.regex, str) else match.regex:
+                if pattern not in self._regex_cache:
+                    self._regex_cache[pattern] = re.compile(pattern)
+                if not self._regex_cache[pattern].search(text):
+                    return False
 
         # 9. Deep Packet Inspection: Binary Magic Bytes / Hex patterns
         if match.magic_bytes:
@@ -167,6 +273,8 @@ class SignatureEngine:
             "tcp_flags": record.tcp_flags,
             "rule_category": rule.category
         }
+        if record.dst_port is not None:
+            evidence["target_port"] = record.dst_port
         if record.payload_text:
             evidence["payload_snippet"] = record.payload_text[:120].strip()
         if record.tls_sni:

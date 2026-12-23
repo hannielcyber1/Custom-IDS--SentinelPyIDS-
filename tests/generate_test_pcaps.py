@@ -23,11 +23,11 @@ def generate_pcaps():
     ]
     wrpcap(os.path.join(OUTPUT_DIR, "benign.pcap"), benign)
 
-    # 2. ICMP Ping Sweep (12 Echo Requests)
+    # 2. ICMP Ping Sweep (12 different hosts)
     icmp_sweep = []
-    for _ in range(12):
+    for host in range(1, 13):
         icmp_sweep.append(
-            IP(src="10.0.0.50", dst="192.168.1.1")/ICMP(type=8, code=0)
+            IP(src="10.0.0.50", dst=f"192.168.1.{host}")/ICMP(type=8, code=0)
         )
     wrpcap(os.path.join(OUTPUT_DIR, "icmp_sweep.pcap"), icmp_sweep)
 

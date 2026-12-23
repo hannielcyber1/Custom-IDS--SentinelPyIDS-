@@ -78,6 +78,8 @@ ips:
   auto_block_severities:
     - critical
     - high
+  never_block:                # IPs or CIDR subnets that must never be firewalled
+    # - "192.168.1.1"         # This PC, its gateway and tuning.ip_whitelist are always protected
 
 # ─── Network File Extraction ─────────────────────────────────────────────────
 # Reassembles TCP streams and extracts transferred files (PDF, EXE, ZIP, etc.)
