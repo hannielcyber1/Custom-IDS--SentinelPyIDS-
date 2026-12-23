@@ -91,7 +91,9 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
    - Granular alert tuning via `config/ids.yaml` supporting exact IP whitelisting, CIDR subnets (`10.0.0.0/8`, `192.168.1.0/24`), rule-specific suppressions, and port filtering to eliminate SOC alert fatigue.
 12. **MITRE ATT&CK Framework Mapping**:
    - Automatic Tactic (`TAxxxx`) and Technique (`Txxxx`) attribution for every signature, behavioral, and threat intel detection, providing immediate MITRE context in terminal alerts, SQLite, and SIEM JSONL feeds.
-13. **Automatic IP Reputation Enrichment**:
+13. **Web Dashboard**:
+   - Local, read-only view of the alert timeline, top rules and sources, multi-stage incidents, and full alert evidence, with filters and live refresh.
+14. **Automatic IP Reputation Enrichment**:
    - Real-time threat intelligence lookup, risk scoring (0–100), malware family attribution (e.g., Cobalt Strike, Feodo, Tor nodes), and RFC 1918 private IP safety gating.
 
 ---
@@ -218,6 +220,15 @@ Query correlated multi-stage campaigns, attack phase progression, and attacker t
 ```bash
 python main.py incidents --limit 20
 ```
+
+### 12. Web Dashboard
+Browse alerts, incidents, ATT&CK tactics and firewall blocks in your browser:
+```bash
+python main.py dashboard
+```
+It opens `http://127.0.0.1:8050/` (change it with `--port`) and refreshes itself while `python main.py run` works in another terminal. The dashboard is read-only and can only be reached from the same computer.
+
+![Web dashboard with demo data](docs/screenshots/dashboard.jpg)
 
 ---
 

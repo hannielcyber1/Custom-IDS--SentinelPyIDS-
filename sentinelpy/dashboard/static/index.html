@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SentinelPy dashboard</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>SentinelPy</h1>
+  <p id="status" role="status">Loading…</p>
+</header>
+
+<form id="filters" aria-label="Filters">
+  <label>Time
+    <select name="range">
+      <option value="1h">Last hour</option>
+      <option value="24h" selected>Last 24 hours</option>
+      <option value="7d">Last 7 days</option>
+      <option value="30d">Last 30 days</option>
+      <option value="all">All time</option>
+    </select>
+  </label>
+  <label>Severity
+    <select name="severity">
+      <option value="">All</option>
+      <option value="critical">Critical</option>
+      <option value="high">High</option>
+      <option value="medium">Medium</option>
+      <option value="low">Low</option>
+      <option value="informational">Informational</option>
+    </select>
+  </label>
+  <label class="grow">Search
+    <input name="q" type="search" maxlength="100" placeholder="IP address, rule, tactic or incident">
+  </label>
+  <button type="reset">Clear</button>
+</form>
+
+<main id="content">
+  <section class="tiles" aria-label="Totals">
+    <div class="tile"><h2>Alerts</h2><p id="n-alerts">–</p></div>
+    <div class="tile"><h2>Critical and high</h2><p id="n-serious">–</p></div>
+    <div class="tile"><h2>Multi-stage incidents</h2><p id="n-incidents">–</p></div>
+    <div class="tile"><h2>Source addresses</h2><p id="n-sources">–</p></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Alerts over time</h2>
+      <ul class="legend">
+        <li class="sev-serious">Critical and high</li>
+        <li class="sev-medium">Medium</li>
+        <li class="sev-minor">Low and informational</li>
+      </ul>
+    </div>
+    <div id="chart"></div>
+    <details>
+      <summary>Show as table</summary>
+      <div class="scroll"><table id="timeline-table"></table></div>
+    </details>
+  </section>
+
+  <div class="columns">
+    <section class="card"><h2>Top rules</h2><ol id="top-rules" class="bars"></ol></section>
+    <section class="card"><h2>Top sources</h2><ol id="top-sources" class="bars"></ol></section>
+    <section class="card"><h2>MITRE ATT&amp;CK tactics</h2><ol id="tactics" class="bars"></ol></section>
+  </div>
+
+  <section class="card">
+    <h2>Incidents</h2>
+    <p class="note">Two or more related alerts from the same source.</p>
+    <div class="scroll"><table id="incidents"></table></div>
+  </section>
+
+  <section class="card" id="blocks-card" hidden>
+    <h2>Blocked addresses</h2>
+    <p class="note">All active blocks, whatever the filters above.</p>
+    <div class="scroll"><table id="blocks"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Alerts</h2>
+    <div class="scroll"><table id="alerts"></table></div>
+    <button id="more" type="button" hidden>Show older alerts</button>
+  </section>
+</main>
+
+<div id="tooltip" hidden></div>
+
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="card-head">
+    <h2 id="detail-title"></h2>
+    <button id="detail-close" type="button">Close</button>
+  </div>
+  <dl id="detail-fields"></dl>
+  <h3>Evidence</h3>
+  <dl id="detail-evidence"></dl>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

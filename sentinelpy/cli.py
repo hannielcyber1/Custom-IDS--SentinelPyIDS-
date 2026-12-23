@@ -9,6 +9,7 @@ import os
 import yaml
 import threading
 import time
+import webbrowser
 from typing import Any, Dict, Optional, Tuple
 
 from sentinelpy import __version__
@@ -384,6 +385,33 @@ def cmd_update_blocklist(args):
         sys.exit(1)
 
 
+def cmd_dashboard(args):
+    from sentinelpy.dashboard.server import DashboardServer
+
+    print(BANNER)
+    config = load_config(args.config)
+    _set_up_logging(config)
+    db_path = config.get("storage", {}).get("database_path", "sentinelpy.db")
+    DatabaseStorage(db_path)  # creates the database, or upgrades one from an older version
+    try:
+        server = DashboardServer(db_path, args.port)
+    except OSError as e:
+        print(f"{TermColors.RED}[!] Cannot use port {args.port}: {e}{TermColors.RESET}")
+        print(f"    Choose another one, for example: python main.py dashboard --port {args.port + 1}")
+        sys.exit(1)
+
+    print(f"{TermColors.GREEN}[+] Dashboard: {server.url}{TermColors.RESET}")
+    print(f"    Reachable from this computer only. Press Ctrl+C to stop.")
+    if not args.no_browser:
+        webbrowser.open(server.url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
 def cmd_import_snort(args):
     print(BANNER)
     rules_path  = args.rules
@@ -565,6 +593,13 @@ def main():
     p_inc.add_argument("--limit", type=int, default=20, help="Number of incidents to retrieve")
     p_inc.add_argument("--config", default="config/ids.yaml", help="Path to ids.yaml configuration")
     p_inc.set_defaults(func=cmd_incidents)
+
+    # dashboard
+    p_dash = subparsers.add_parser("dashboard", help="Show alerts and incidents in a local web page")
+    p_dash.add_argument("--port", type=int, default=8050, help="Port on this computer (default: 8050)")
+    p_dash.add_argument("--no-browser", action="store_true", help="Do not open the browser")
+    p_dash.add_argument("--config", default="config/ids.yaml", help="Path to ids.yaml configuration")
+    p_dash.set_defaults(func=cmd_dashboard)
 
     # status
     p_stat = subparsers.add_parser("status", help="Display engine health and storage status")

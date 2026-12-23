@@ -63,6 +63,7 @@ class DatabaseStorage:
                         cursor.execute(f"ALTER TABLE alerts ADD COLUMN {col_name} {col_type};")
                     except sqlite3.OperationalError:
                         pass
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_alerts_incident ON alerts (incident_id);")
 
             conn.commit()
             conn.close()
