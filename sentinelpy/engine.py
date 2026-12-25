@@ -135,6 +135,7 @@ class SentinelEngine:
                     protocol=record.protocol,
                     evidence={"country": country, "direction": direction, "target_port": record.dst_port},
                     sensor=self.sensor_id,
+                    attacker=direction,
                 )
                 if self._emit(alert):
                     self.metrics.record_alert()
@@ -164,6 +165,7 @@ class SentinelEngine:
                         "packet_length": record.packet_length,
                     },
                     sensor=self.sensor_id,
+                    attacker=direction,
                 )
                 if self._emit(alert):
                     self.metrics.record_alert()
@@ -176,13 +178,13 @@ class SentinelEngine:
                         rule_id="SNT-THREAT-INTEL-001",
                     )
 
-    def _maybe_block(self, alert: AlertEvent, record: PacketRecord, attacker: str = "source"):
+    def _maybe_block(self, alert: AlertEvent):
         """After an alert fires, block the attacking side of the packet if configured."""
-        if not self.ips_blocker or attacker == "none":
+        if not self.ips_blocker or not alert.attacker_ip:
             return
         if self.ips_blocker.should_block(alert.severity):
             self.ips_blocker.block(
-                record.dst_ip if attacker == "destination" else record.src_ip,
+                alert.attacker_ip,
                 reason=alert.rule_name,
                 rule_id=alert.rule_id,
             )
@@ -234,7 +236,7 @@ class SentinelEngine:
         if self._emit(alert):
             self.metrics.record_alert()
             # IPS: block the attacking side if severity warrants it
-            self._maybe_block(alert, record, rule.attacker)
+            self._maybe_block(alert)
         # Apply flowbits_set side-effect
         self.signature_engine.apply_flowbits(rule, record)
 
@@ -292,7 +294,7 @@ class SentinelEngine:
                     b_alert.evidence["threat_intel"] = rep.to_dict()
             if self._emit(b_alert):
                 self.metrics.record_alert()
-                self._maybe_block(b_alert, record)
+                self._maybe_block(b_alert)
 
         # 8. Metrics
         latency = time.perf_counter() - t_start

@@ -243,7 +243,7 @@ function drawIncidents(incidents) {
   fillTable($("incidents"), [
     { title: "Incident", css: "nowrap", value: (i) => linkTo(i.incident_id, () => searchFor(i.incident_id)) },
     { title: "Severity", value: (i) => badge(i.severity) },
-    { title: "Source", css: "nowrap", value: (i) => i.attacker },
+    { title: "Attacker", css: "nowrap", value: (i) => i.attacker },
     { title: "Phases", value: (i) => i.phases.map(readable).join(" → ") },
     { title: "Alerts", css: "num", value: (i) => number(i.alerts) },
     { title: "Targets", css: "num", value: (i) => number(i.targets) },
@@ -295,6 +295,7 @@ async function openDetail(id) {
     ...field("Rule", alert.rule_id),
     ...field("Source", alert.src_ip),
     ...field("Destination", alert.dst_ip),
+    ...(alert.attacker_ip === alert.dst_ip ? field("Attacker", alert.attacker_ip) : []),
     ...field("Protocol", (alert.protocol || "").toUpperCase()),
     ...field("MITRE ATT&CK", [alert.mitre_tactic, alert.mitre_technique].filter(Boolean).join(" / ") || "–"),
     ...field("Attack phase", readable(alert.classification) || "–"),

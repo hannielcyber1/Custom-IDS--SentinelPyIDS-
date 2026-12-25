@@ -19,7 +19,7 @@ _MAX_BUCKETS = 62
 
 _COLUMNS = (
     "id, event_id, timestamp, rule_id, rule_name, detection_type, severity, src_ip, dst_ip, "
-    "protocol, mitre_tactic, mitre_technique, classification, incident_id"
+    "protocol, mitre_tactic, mitre_technique, classification, incident_id, attacker_ip"
 )
 _RANK = "CASE severity " + " ".join(
     f"WHEN '{name}' THEN {rank}" for rank, name in enumerate(SEVERITIES)
@@ -146,7 +146,9 @@ class DashboardQueries:
         """
         where, values = filters.where(time.time())
         incidents = self._rows(
-            f"""SELECT incident_id, src_ip AS attacker, COUNT(*) AS alerts, COUNT(DISTINCT dst_ip) AS targets,
+            # Alerts from older versions have no attacker_ip; incidents then went by src_ip
+            f"""SELECT incident_id, COALESCE(attacker_ip, src_ip) AS attacker, COUNT(*) AS alerts,
+                       COUNT(DISTINCT CASE WHEN attacker_ip = dst_ip THEN src_ip ELSE dst_ip END) AS targets,
                        MIN({_RANK}) AS severity, MIN(timestamp) AS first_seen, MAX(timestamp) AS last_seen
                 FROM alerts WHERE incident_id IN (SELECT incident_id FROM alerts WHERE {where})
                 GROUP BY incident_id HAVING COUNT(*) > 1 ORDER BY MAX(id) DESC LIMIT ?""", [*values, limit])

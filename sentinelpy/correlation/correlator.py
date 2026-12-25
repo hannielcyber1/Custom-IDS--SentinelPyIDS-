@@ -63,11 +63,12 @@ class AlertCorrelator:
 
     def correlate(self, alert: AlertEvent) -> Tuple[Incident, bool]:
         """
-        Correlates an alert into an active incident for the attacker IP.
+        Correlates an alert into an active incident for the attacker IP, which for evidence
+        found in a reply is the receiver. The alert must have an attacker.
         Returns: (Incident, is_new_or_escalated)
         """
         now = alert.epoch
-        attacker = alert.src_ip
+        attacker, target = alert.attacker_ip, alert.target_ip
         phase = self.classify_attack_phase(alert)
 
         with self._lock:
@@ -84,7 +85,7 @@ class AlertCorrelator:
                 incident = Incident(
                     incident_id=inc_id,
                     attacker_ip=attacker,
-                    target_ips=[alert.dst_ip],
+                    target_ips=[target],
                     phases=[phase],
                     alerts=[],
                     severity=alert.severity,
@@ -94,8 +95,8 @@ class AlertCorrelator:
                 self._active_incidents[attacker] = incident
             else:
                 prev_phase_count = len(incident.phases)
-                if alert.dst_ip not in incident.target_ips:
-                    incident.target_ips.append(alert.dst_ip)
+                if target not in incident.target_ips:
+                    incident.target_ips.append(target)
                 if phase not in incident.phases:
                     incident.phases.append(phase)
                 incident.last_seen = alert.timestamp
@@ -110,7 +111,7 @@ class AlertCorrelator:
                 severity=alert.severity,
                 phase=phase,
                 timestamp=alert.timestamp,
-                target_ip=alert.dst_ip
+                target_ip=target
             )
             incident.alerts.append(summary)
 

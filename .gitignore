@@ -22,3 +22,6 @@ tests/pcaps/*.pcap
 
 # Files extracted from network traffic (may be malware)
 extractions/
+
+# Downloaded threat intel
+rules/blocklist/*.txt

@@ -275,6 +275,8 @@ class SignatureEngine:
             "tcp_flags": record.tcp_flags,
             "rule_category": rule.category
         }
+        if rule.tags:
+            evidence["tags"] = list(rule.tags)  # the ATT&CK mapping needs the Snort classtype
         if record.dst_port is not None:
             evidence["target_port"] = record.dst_port
         if record.payload_text:
@@ -309,5 +311,6 @@ class SignatureEngine:
             dst_ip=record.dst_ip,
             protocol=record.protocol,
             evidence=evidence,
-            sensor=self.sensor_id
+            sensor=self.sensor_id,
+            attacker=rule.attacker,
         )

@@ -42,6 +42,7 @@ class DatabaseStorage:
                     mitre_technique TEXT,
                     classification TEXT,
                     incident_id TEXT,
+                    attacker_ip TEXT,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 );
             """)
@@ -57,6 +58,7 @@ class DatabaseStorage:
                 ("mitre_technique", "TEXT"),
                 ("classification", "TEXT"),
                 ("incident_id", "TEXT"),
+                ("attacker_ip", "TEXT"),
             ):
                 if col_name not in existing_cols:
                     try:
@@ -78,8 +80,8 @@ class DatabaseStorage:
                     event_id, timestamp, rule_id, rule_name,
                     detection_type, severity, src_ip, dst_ip,
                     protocol, evidence_json, sensor,
-                    mitre_tactic, mitre_technique, classification, incident_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    mitre_tactic, mitre_technique, classification, incident_id, attacker_ip
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 alert.event_id,
                 alert.timestamp,
@@ -95,7 +97,8 @@ class DatabaseStorage:
                 alert.mitre_tactic,
                 alert.mitre_technique,
                 alert.classification,
-                incident_id
+                incident_id,
+                alert.attacker_ip
             ))
             conn.commit()
             conn.close()
@@ -108,7 +111,7 @@ class DatabaseStorage:
                 SELECT id, event_id, timestamp, rule_id, rule_name,
                        detection_type, severity, src_ip, dst_ip, protocol,
                        evidence_json, sensor, mitre_tactic, mitre_technique,
-                       classification, incident_id
+                       classification, incident_id, attacker_ip
                 FROM alerts
                 ORDER BY id DESC
                 LIMIT ?
@@ -130,7 +133,9 @@ class DatabaseStorage:
             conn = self._get_connection()
             cursor = conn.cursor()
             cursor.execute("""
-                SELECT incident_id, src_ip as attacker_ip,
+                SELECT incident_id,
+                       -- alerts from older versions have no attacker_ip
+                       COALESCE(attacker_ip, src_ip) as attacker_ip,
                        COUNT(*) as alert_count,
                        GROUP_CONCAT(DISTINCT classification) as phases,
                        MIN(timestamp) as first_seen,
@@ -143,8 +148,8 @@ class DatabaseStorage:
                            ELSE 0 END) as max_sev_rank
                 FROM alerts
                 WHERE incident_id IS NOT NULL AND incident_id != ''
-                GROUP BY incident_id, src_ip
-                ORDER BY id DESC
+                GROUP BY incident_id
+                ORDER BY MAX(id) DESC
                 LIMIT ?
             """, (limit,))
             rows = cursor.fetchall()

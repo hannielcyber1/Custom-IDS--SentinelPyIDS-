@@ -4,7 +4,7 @@ Matches the production EVE JSON / SOC standard format.
 """
 
 from dataclasses import dataclass, field, asdict
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Literal, Optional
 import datetime
 import uuid
 import json
@@ -29,6 +29,16 @@ class AlertEvent:
     mitre_technique_id: Optional[str] = None
     mitre_technique: Optional[str] = None
     classification: Optional[str] = None
+    # Which address is the attacker. Replies are sent by the victim, and some alerts have no attacker.
+    attacker: Literal["source", "destination", "none"] = "source"
+
+    @property
+    def attacker_ip(self) -> Optional[str]:
+        return {"source": self.src_ip, "destination": self.dst_ip}.get(self.attacker)
+
+    @property
+    def target_ip(self) -> str:
+        return self.src_ip if self.attacker == "destination" else self.dst_ip
 
     @property
     def epoch(self) -> float:

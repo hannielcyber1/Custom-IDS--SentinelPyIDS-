@@ -130,7 +130,7 @@ class SignatureRule(BaseModel):
     severity: str = Field(default="medium", pattern="^(informational|low|medium|high|critical)$")
     match: SignatureMatch
     detection_filter: Optional[DetectionFilter] = None
-    # Which side of a matching packet the IPS should block
+    # Which side of a matching packet is the attacker: the one incidents name and the IPS blocks
     attacker: Literal["source", "destination", "none"] = "source"
     description: str = ""
     tags: List[str] = Field(default_factory=list)
