@@ -85,7 +85,7 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
 9. **Encrypted Traffic Analysis & Threat Intelligence**:
    - JA3 TLS client fingerprinting, HTTP protocol dissection, and O(1) IP reputation lookup against active abuse.ch Feodo Tracker feeds.
 10. **Alert Correlation & Attack Classification Engine**:
-   - Aggregates isolated security events into correlated multi-stage attack incidents (`INC-XXXXXXXX`).
+   - Aggregates isolated security events into correlated multi-stage attack incidents (`INC-XXXXXXXX`), grouped by attacker. Evidence found in a victim's reply counts towards the attacker who caused it.
    - Tracks threat progression across the Cyber Kill-Chain (`RECONNAISSANCE` $\rightarrow$ `INITIAL_ACCESS` $\rightarrow$ `EXECUTION` $\rightarrow$ `COMMAND_AND_CONTROL` $\rightarrow$ `EXFILTRATION`), auto-escalating campaign severity upon multi-vector detection.
 11. **False Positive Tuning & Suppression Engine**:
    - Granular alert tuning via `config/ids.yaml` supporting exact IP whitelisting, CIDR subnets (`10.0.0.0/8`, `192.168.1.0/24`), rule-specific suppressions, and port filtering to eliminate SOC alert fatigue.
@@ -94,7 +94,7 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
 13. **Web Dashboard**:
    - Local, read-only view of the alert timeline, top rules and sources, multi-stage incidents, and full alert evidence, with filters and live refresh.
 14. **Automatic IP Reputation Enrichment**:
-   - Real-time threat intelligence lookup, risk scoring (0–100), malware family attribution (e.g., Cobalt Strike, Feodo, Tor nodes), and RFC 1918 private IP safety gating.
+   - Real-time threat intelligence lookup, risk scoring (0–100), malware family attribution, and RFC 1918 private IP safety gating. The blocklist updates itself daily.
 
 ---
 
@@ -174,7 +174,9 @@ python main.py import-snort --rules path/to/community.rules
 Rules with conditions SentinelPy cannot check (such as `byte_test`) are imported but disabled, and the reason is written to their description.
 
 ### 7. Threat Intel Blocklist Update
-Download and index the latest malicious C2 / botnet IPs:
+With `ip_reputation.enabled: true`, `run` downloads the list of malicious C2 / botnet IPs and updates it once a day (`update_interval_hours`). If a download fails, the current list stays in use. A list you wrote yourself is never replaced automatically.
+
+To download it by hand, which replaces the file at `blocklist_path`:
 ```bash
 python main.py update-blocklist
 ```
@@ -274,7 +276,7 @@ Rules are stored in human-readable YAML format.
 - id: SPY-9001
   name: Example Backdoor Banner
   severity: high
-  attacker: destination      # side the IPS blocks: source (default), destination or none
+  attacker: destination      # attacking side, for incidents and the IPS: source (default), destination or none
   detection_filter: {track: by_src, count: 5, seconds: 60}  # alert after more than 5 matches
   match:
     protocol: tcp

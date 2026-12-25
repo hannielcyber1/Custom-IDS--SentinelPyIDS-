@@ -27,7 +27,7 @@ class MitreAttack:
 
     @property
     def display_tag(self) -> str:
-        """Returns a formatted string like 'TA0043:Reconnaissance | T1046:Network Service Discovery'"""
+        """Returns a formatted string like 'TA0007 (Discovery) -> T1046 (Network Service Discovery)'"""
         tech = f"{self.technique_id}"
         if self.subtechnique_id:
             tech += f".{self.subtechnique_id}"

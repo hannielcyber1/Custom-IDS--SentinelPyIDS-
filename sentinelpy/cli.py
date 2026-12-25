@@ -17,7 +17,7 @@ from sentinelpy.rules.loader import RuleCatalog, RuleValidationError
 from sentinelpy.rules.snort_importer import import_snort_rules
 from sentinelpy.alerts.webhook_notifier import WebhookNotifier
 from sentinelpy.enrichment.geoip import GeoIPLookup
-from sentinelpy.enrichment.ip_reputation import IPReputationChecker
+from sentinelpy.enrichment.ip_reputation import DEFAULT_BLOCKLIST_URL, DEFAULT_SAVE_PATH, IPReputationChecker
 from sentinelpy.ips.blocker import IPSBlocker, detect_local_addresses
 from sentinelpy.extraction.file_extractor import FileExtractor
 from sentinelpy.storage.database import DatabaseStorage
@@ -121,6 +121,13 @@ def _build_file_extractor(config: Dict[str, Any]) -> Optional[FileExtractor]:
     return FileExtractor(
         output_dir=settings.get("output_dir", "extractions"),
         max_file_size_bytes=settings.get("max_file_size_mb", 10) * 1024 * 1024,
+    )
+
+def _build_ip_reputation(settings: Dict[str, Any]) -> IPReputationChecker:
+    return IPReputationChecker(
+        blocklist_path=settings.get("blocklist_path"),
+        blocklist_url=settings.get("blocklist_url") or DEFAULT_BLOCKLIST_URL,
+        auto_update_interval_hours=settings.get("update_interval_hours", 24),
     )
 
 def _start_retention(db: DatabaseStorage, days: int) -> None:
@@ -289,7 +296,8 @@ def cmd_run(args):
     rep_cfg = config.get("ip_reputation", {})
     ip_rep = None
     if rep_cfg.get("enabled", False):
-        ip_rep = IPReputationChecker(blocklist_path=rep_cfg.get("blocklist_path"))
+        ip_rep = _build_ip_reputation(rep_cfg)
+        ip_rep.start_auto_update()
 
     # IPS Active Blocking
     ips_cfg = config.get("ips", {})
@@ -358,13 +366,15 @@ def cmd_run(args):
         print(f"{TermColors.CYAN}[*] Session closed cleanly.{TermColors.RESET}")
     finally:
         engine.stop()
+        if ip_rep:
+            ip_rep.stop_auto_update()
 
 def cmd_update_blocklist(args):
     print(BANNER)
     config = load_config(args.config)
     rep_cfg = config.get("ip_reputation", {})
-    url       = args.url or rep_cfg.get("blocklist_url", IPReputationChecker.__init__.__defaults__[0] if False else "https://feodotracker.abuse.ch/downloads/ipblocklist_aggressive.txt")
-    save_path = args.output or rep_cfg.get("blocklist_path", "rules/blocklist/feodo_blocklist.txt")
+    url       = args.url or rep_cfg.get("blocklist_url") or DEFAULT_BLOCKLIST_URL
+    save_path = args.output or rep_cfg.get("blocklist_path") or DEFAULT_SAVE_PATH
 
     print(f"{TermColors.CYAN}[*] Downloading IP blocklist from:{TermColors.RESET}")
     print(f"    {url}")
@@ -376,7 +386,7 @@ def cmd_update_blocklist(args):
         print(f"{TermColors.GREEN}{TermColors.BOLD}[+] Blocklist updated successfully!{TermColors.RESET}")
         print(f"    - IPs loaded: {TermColors.GREEN}{count}{TermColors.RESET}")
         print(f"    - Saved to  : {save_path}")
-        print(f"\n{TermColors.CYAN}[*] Enable IP reputation in config/ids.yaml:{TermColors.RESET}")
+        print(f"\n{TermColors.CYAN}[*] Enable IP reputation in config/local_ids.yaml:{TermColors.RESET}")
         print(f"    ip_reputation:")
         print(f"      enabled: true")
         print(f"      blocklist_path: {save_path}")

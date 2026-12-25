@@ -40,12 +40,13 @@ geoip:
   geoip_alert_countries: []   # e.g. ["CN", "RU", "KP", "IR"]
 
 # ─── IP Reputation / Threat Intel Blocklist ──────────────────────────────────
-# Download blocklist: python main.py update-blocklist
-# Then set enabled: true to generate CRITICAL alerts on known-malicious IPs.
+# Set enabled: true to generate CRITICAL alerts on known-malicious IPs. The blocklist is then
+# downloaded and kept up to date while "run" is active. A list you wrote yourself is never replaced.
 ip_reputation:
   enabled: false
   blocklist_path: "rules/blocklist/feodo_blocklist.txt"
   blocklist_url: "https://feodotracker.abuse.ch/downloads/ipblocklist_aggressive.txt"
+  update_interval_hours: 24   # 0 turns automatic updates off; "update-blocklist" still works
 
 # ─── Webhook / Slack Alerts ──────────────────────────────────────────────────
 # Set enabled: true and paste your Slack webhook URL (or any HTTP endpoint).

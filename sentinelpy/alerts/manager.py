@@ -106,7 +106,7 @@ class AlertManager:
         # 4. Alert Correlation & Multi-Stage Attack Tracking
         incident = None
         escalated = False
-        if self.correlator:
+        if self.correlator and alert.attacker_ip:
             incident, escalated = self.correlator.correlate(alert)
 
         # 5. Print formatted alert to Console
@@ -118,6 +118,8 @@ class AlertManager:
         sev_tag = f"[{alert.severity.upper()}]"
         print(f"{color}{TermColors.BOLD}[!] ALERT {sev_tag} {alert.rule_name} ({alert.rule_id}){TermColors.RESET}")
         print(f"    {TermColors.WHITE}Source:{TermColors.RESET} {alert.src_ip} -> {TermColors.WHITE}Target:{TermColors.RESET} {alert.dst_ip} ({alert.protocol.upper()})")
+        if alert.attacker == "destination":
+            print(f"    {TermColors.WHITE}Attacker:{TermColors.RESET} {alert.attacker_ip}")
         
         mitre_info = f"MITRE: {alert.mitre_tactic} ({alert.mitre_tactic_id}) / {alert.mitre_technique} ({alert.mitre_technique_id})"
         if alert.classification:
@@ -135,7 +137,7 @@ class AlertManager:
 
         # 8. Trigger Email Notification if high/medium severity or configured
         if alert.severity.lower() in ("medium", "high", "critical"):
-            subject = f"[{alert.severity.upper()}] {alert.rule_name} from {alert.src_ip}"
+            subject = f"[{alert.severity.upper()}] {alert.rule_name} from {alert.attacker_ip or alert.src_ip}"
             body = (
                 f"SentinelPy Alert Triggered\n"
                 f"===========================\n"
@@ -144,6 +146,7 @@ class AlertManager:
                 f"Severity: {alert.severity.upper()}\n"
                 f"Source: {alert.src_ip}\n"
                 f"Destination: {alert.dst_ip}\n"
+                f"Attacker: {alert.attacker_ip or 'unknown'}\n"
                 f"Protocol: {alert.protocol}\n"
                 f"MITRE ATT&CK: {alert.mitre_tactic} ({alert.mitre_tactic_id}) - {alert.mitre_technique} ({alert.mitre_technique_id})\n"
                 f"Attack Phase: {alert.classification}\n"

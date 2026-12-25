@@ -35,15 +35,15 @@ def test_mitre_mapper_explicit_rule_ids():
 
     # Native rule mapping
     m_ssh = mapper.get_mapping("SPY-1002")
-    assert m_ssh.tactic_id == "TA0043"
-    assert m_ssh.tactic == "Reconnaissance"
+    assert m_ssh.tactic_id == "TA0007"
+    assert m_ssh.tactic == "Discovery"
     assert m_ssh.technique_id == "T1046"
 
     # Behavioral rule mapping
-    m_dos = mapper.get_mapping("SPY-B1003")
-    assert m_dos.tactic_id == "TA0040"
-    assert m_dos.tactic == "Impact"
-    assert m_dos.technique_id == "T1498.001"
+    m_arp = mapper.get_mapping("SPY-B1003")
+    assert m_arp.tactic_id == "TA0006"
+    assert m_arp.tactic == "Credential Access"
+    assert m_arp.technique_id == "T1557.002"
 
     # Threat intel rule mapping
     m_ti = mapper.get_mapping("SNT-THREAT-INTEL-001")
@@ -365,13 +365,13 @@ def test_alert_manager_full_pipeline(tmp_path):
         protocol="tcp"
     )
     assert mgr.emit(alert1) is True
-    assert alert1.mitre_tactic == "Reconnaissance"
-    assert alert1.mitre_tactic_id == "TA0043"
+    assert alert1.mitre_tactic == "Discovery"
+    assert alert1.mitre_tactic_id == "TA0007"
     assert alert1.classification == "RECONNAISSANCE"
 
     # 3. Legitimate alert 2 (Exploit) from same attacker
     alert2 = AlertEvent(
-        rule_id="SPY-1005",
+        rule_id="SPY-1007",
         rule_name="SQL Injection Web Exploit",
         detection_type="signature",
         severity="high",

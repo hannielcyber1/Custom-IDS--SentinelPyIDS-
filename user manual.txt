@@ -83,6 +83,7 @@ HOW TO OPEN & RUN:
 -------------------------------------------------------
 8. THREAT INTEL BLOCKLIST UPDATER
    Downloads and indexes known malicious botnets/C2s from abuse.ch.
+   "run" does this daily by itself when `ip_reputation:` is enabled.
 
    python main.py update-blocklist
 -------------------------------------------------------
@@ -170,7 +171,8 @@ HOW TO OPEN & RUN:
 
   • IP Threat Intelligence:
       Path in config: `ip_reputation:`
-      Set `enabled: true` after running `update-blocklist`.
+      Set `enabled: true`. The blocklist is downloaded and updated daily.
+      Set `update_interval_hours: 0` to update it by hand only.
 
   • GeoIP Country Tagging:
       Path in config: `geoip:`
