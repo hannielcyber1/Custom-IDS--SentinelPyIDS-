@@ -6,6 +6,7 @@ Handles asynchronous SMTP dispatch for high-severity alerts with cooldown logic.
 import logging
 import os
 import smtplib
+import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import threading
@@ -65,9 +66,14 @@ class EmailNotifier:
             msg["Subject"] = f"[SENTINEL-IDS] {subject}"
             msg.attach(MIMEText(body, "plain"))
 
-            server = smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=10)
-            if self.use_tls:
-                server.starttls()
+            # Check the server's certificate, or someone in between could read the password
+            context = ssl.create_default_context()
+            if self.use_tls and self.smtp_port == 465:  # encrypted from the start
+                server = smtplib.SMTP_SSL(self.smtp_server, self.smtp_port, timeout=10, context=context)
+            else:
+                server = smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=10)
+                if self.use_tls:
+                    server.starttls(context=context)
             if self.sender_email and self.sender_password:
                 server.login(self.sender_email, self.sender_password)
             server.send_message(msg)

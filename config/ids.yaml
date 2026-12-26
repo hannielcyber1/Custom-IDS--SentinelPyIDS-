@@ -20,7 +20,7 @@ storage:
 email_alerts:
   enabled: false
   smtp_server: "smtp.gmail.com"
-  smtp_port: 587
+  smtp_port: 587              # try 465 if your network blocks 587
   use_tls: true
   sender_email: ""
   sender_password: ""

@@ -161,6 +161,7 @@ HOW TO OPEN & RUN:
   • Email Alerts:
       Off by default. Set sender_email and admin_email in config\local_ids.yaml
       and the password in the SENTINELPY_SMTP_PASSWORD environment variable.
+      If the connection is closed or times out, try smtp_port: 465.
       Alerts on: Medium, High, Critical severities
 
   • Active IPS Blocking:

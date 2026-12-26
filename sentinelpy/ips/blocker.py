@@ -15,7 +15,9 @@ Usage:
     blocker.stop()                      # stops the expiry thread
 """
 
+import ctypes
 import ipaddress
+import os
 import subprocess
 import sqlite3
 import threading
@@ -35,6 +37,12 @@ RULE_PREFIX = "SentinelPy-IPS-Block"
 
 def _run(cmd: List[str]) -> bool:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=10).returncode == 0
+
+
+def _may_change_firewall() -> bool:
+    if _IS_WINDOWS:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    return os.geteuid() == 0
 
 
 def _iptables(ip: str) -> str:
@@ -213,6 +221,13 @@ class IPSBlocker:
     # ------------------------------------------------------------------
     def start(self):
         """Start the background expiry monitor thread."""
+        if self.enabled and not self.dry_run and not _may_change_firewall():
+            # Otherwise every single attempt would fail, and slow the packet capture down
+            self.enabled = False
+            logger.error(
+                "Automatic blocking is OFF, because changing the firewall needs %s rights. "
+                "Alerts are still recorded.", "Administrator" if _IS_WINDOWS else "root")
+            return
         self._thread = threading.Thread(
             target=self._expiry_loop, daemon=True, name="sentinelpy-ips-expiry"
         )
