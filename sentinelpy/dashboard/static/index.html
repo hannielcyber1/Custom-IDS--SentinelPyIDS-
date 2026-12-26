@@ -13,6 +13,14 @@
   <p id="status" role="status">Loading…</p>
 </header>
 
+<div id="tabs" role="tablist" aria-label="Views">
+  <button type="button" role="tab" id="tab-overview" aria-controls="view-overview">Overview</button>
+  <button type="button" role="tab" id="tab-incidents" aria-controls="view-incidents">Incidents <span></span></button>
+  <button type="button" role="tab" id="tab-alerts" aria-controls="view-alerts">Alerts <span></span></button>
+  <button type="button" role="tab" id="tab-silenced" aria-controls="view-silenced">Silenced <span></span></button>
+  <button type="button" role="tab" id="tab-blocked" aria-controls="view-blocked">Blocked <span></span></button>
+</div>
+
 <form id="filters" aria-label="Filters">
   <label>Time
     <select name="range">
@@ -26,6 +34,7 @@
   <label>Severity
     <select name="severity">
       <option value="">All</option>
+      <option value="serious">Critical and high</option>
       <option value="critical">Critical</option>
       <option value="high">High</option>
       <option value="medium">Medium</option>
@@ -40,10 +49,11 @@
 </form>
 
 <main id="content">
+  <div id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
   <section class="tiles" aria-label="Totals">
-    <div class="tile"><h2>Alerts</h2><p id="n-alerts">–</p></div>
-    <div class="tile"><h2>Critical and high</h2><p id="n-serious">–</p></div>
-    <div class="tile"><h2>Multi-stage incidents</h2><p id="n-incidents">–</p></div>
+    <div class="tile"><h2><button type="button" id="open-alerts">Alerts</button></h2><p id="n-alerts">–</p></div>
+    <div class="tile"><h2><button type="button" id="open-serious">Critical and high</button></h2><p id="n-serious">–</p></div>
+    <div class="tile"><h2><button type="button" id="open-incidents">Multi-stage incidents</button></h2><p id="n-incidents">–</p></div>
     <div class="tile"><h2>Source addresses</h2><p id="n-sources">–</p></div>
   </section>
 
@@ -68,29 +78,30 @@
     <section class="card"><h2>Top sources</h2><ol id="top-sources" class="bars"></ol></section>
     <section class="card"><h2>MITRE ATT&amp;CK tactics</h2><ol id="tactics" class="bars"></ol></section>
   </div>
+  </div>
 
-  <section class="card">
+  <section class="card" id="view-incidents" role="tabpanel" aria-labelledby="tab-incidents" hidden>
     <h2>Incidents</h2>
     <p class="note">Two or more related alerts about the same attacker.</p>
     <div class="scroll"><table id="incidents"></table></div>
   </section>
 
-  <section class="card" id="blocks-card" hidden>
-    <h2>Blocked addresses</h2>
-    <p class="note">All active blocks, whatever the filters above.</p>
-    <div class="scroll"><table id="blocks"></table></div>
-  </section>
-
-  <section class="card" id="silences-card" hidden>
-    <h2>Silenced alerts</h2>
-    <p class="note">New alerts like these are not recorded, sent or used for blocking. Earlier ones stay in the list below.</p>
-    <div class="scroll"><table id="silences"></table></div>
-  </section>
-
-  <section class="card">
+  <section class="card" id="view-alerts" role="tabpanel" aria-labelledby="tab-alerts" hidden>
     <h2>Alerts</h2>
     <div class="scroll"><table id="alerts"></table></div>
     <button id="more" type="button" hidden>Show older alerts</button>
+  </section>
+
+  <section class="card" id="view-silenced" role="tabpanel" aria-labelledby="tab-silenced" hidden>
+    <h2>Silenced alerts</h2>
+    <p class="note">New alerts like these are not recorded, sent or used for blocking. Alerts recorded earlier stay in the Alerts list.</p>
+    <div class="scroll"><table id="silences"></table></div>
+  </section>
+
+  <section class="card" id="view-blocked" role="tabpanel" aria-labelledby="tab-blocked" hidden>
+    <h2>Blocked addresses</h2>
+    <p class="note">Active firewall blocks. Each one ends by itself.</p>
+    <div class="scroll"><table id="blocks"></table></div>
   </section>
 </main>
 

@@ -229,9 +229,9 @@ Browse alerts, incidents, ATT&CK tactics and firewall blocks in your browser:
 ```bash
 python main.py dashboard
 ```
-It opens `http://127.0.0.1:8050/` (change it with `--port`) and refreshes itself while `python main.py run` works in another terminal. It can only be reached from the same computer.
+It opens `http://127.0.0.1:8050/` (change it with `--port`) and refreshes itself while `python main.py run` works in another terminal. It can only be reached from the same computer. The tabs show the overview, incidents, alerts, silenced alerts and blocked addresses, and the totals on the overview open the matching list.
 
-**Silencing false alarms:** open an alert, choose under *False alarm?* whether to silence its rule for that source, that destination or all addresses, and click **Silence**. Matching alerts are no longer recorded, sent by email or webhook, or used for automatic blocking. Alerts already recorded stay, and so does a firewall block that is already in place (lift it with `ips-unblock`). Everything you silenced is listed on the dashboard with an **Undo** button. Silences also apply to `replay`, which prints how many alerts were silenced.
+**Silencing false alarms:** open an alert, choose under *False alarm?* whether to silence its rule for that source, that destination or all addresses, and click **Silence**. Matching alerts are no longer recorded, sent by email or webhook, or used for automatic blocking. Alerts already recorded stay, and so does a firewall block that is already in place (lift it with `ips-unblock`). Everything you silenced is listed on the **Silenced** tab with an **Undo** button. Silences also apply to `replay`, which prints how many alerts were silenced.
 
 ![Web dashboard with demo data](docs/screenshots/dashboard.jpg)
 

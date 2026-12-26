@@ -43,7 +43,9 @@ class Filters:
         if seconds:
             conditions.append("timestamp >= ?")
             values.append(_iso(now - seconds))
-        if self.severity in SEVERITIES:
+        if self.severity == "serious":
+            conditions.append("severity IN ('critical', 'high')")
+        elif self.severity in SEVERITIES:
             conditions.append("severity = ?")
             values.append(self.severity)
         if self.search:

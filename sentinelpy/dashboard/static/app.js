@@ -13,7 +13,7 @@ const $ = (id) => document.getElementById(id);
 const form = $("filters");
 let timeline = { step: 0, buckets: [] };
 let alertRows = [];
-let silences = [];
+let silences = null;
 let openAlert = null;
 let hasOlder = false;
 let requestNumber = 0;
@@ -76,6 +76,50 @@ const post = (path, data) => request(path, {
 });
 
 const filters = () => Object.fromEntries(new FormData(form));
+
+// --- Tabs --------------------------------------------------------------------------
+
+const VIEWS = ["overview", "incidents", "alerts", "silenced", "blocked"];
+
+function openView(name) {
+  const view = VIEWS.includes(name) ? name : "overview";
+  for (const other of VIEWS) {
+    const tab = $(`tab-${other}`);
+    tab.setAttribute("aria-selected", other === view);
+    tab.tabIndex = other === view ? 0 : -1; // the arrow keys reach the others
+    $(`view-${other}`).hidden = other !== view;
+  }
+  form.hidden = view === "silenced" || view === "blocked"; // the filters do not apply there
+  $("tooltip").hidden = true;
+  history.replaceState(null, "", view === "overview" ? "#" : `#${view}-view`); // survives a reload
+}
+
+function setTabCount(name, count, limit = Infinity) {
+  $(`tab-${name}`).querySelector("span").textContent = count >= limit ? `${number(limit)}+` : compact(count);
+}
+
+$("tabs").addEventListener("click", (event) => {
+  const tab = event.target.closest("[role=tab]");
+  if (tab) openView(tab.id.slice("tab-".length));
+});
+$("tabs").addEventListener("keydown", (event) => {
+  const current = VIEWS.findIndex((name) => $(`tab-${name}`) === document.activeElement);
+  const next = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: VIEWS.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  const name = VIEWS[(next + VIEWS.length) % VIEWS.length];
+  openView(name);
+  $(`tab-${name}`).focus();
+});
+
+function openAlerts(severity) {
+  form.elements.severity.value = severity;
+  openView("alerts");
+  refresh(true);
+}
+$("open-alerts").addEventListener("click", () => openView("alerts"));
+$("open-serious").addEventListener("click", () => openAlerts("serious"));
+$("open-incidents").addEventListener("click", () => openView("incidents"));
 
 // --- Alerts over time --------------------------------------------------------
 
@@ -237,6 +281,7 @@ function drawBars(list, items) {
 
 function searchFor(text) {
   form.elements.q.value = text;
+  openView("alerts");
   refresh(true);
 }
 
@@ -247,6 +292,7 @@ function linkTo(text, action) {
 }
 
 function drawIncidents(incidents) {
+  setTabCount("incidents", incidents.length, 20);
   fillTable($("incidents"), [
     { title: "Incident", css: "nowrap", value: (i) => linkTo(i.incident_id, () => searchFor(i.incident_id)) },
     { title: "Severity", value: (i) => badge(i.severity) },
@@ -259,14 +305,14 @@ function drawIncidents(incidents) {
 }
 
 function drawBlocks(blocks) {
-  $("blocks-card").hidden = !blocks.length;
+  setTabCount("blocked", blocks.length, 100);
   fillTable($("blocks"), [
     { title: "Address", css: "nowrap", value: (b) => b.ip },
     { title: "State", css: "nowrap", value: (b) => (b.dry_run ? "Dry run, not blocked" : "Blocked") },
     { title: "Reason", value: (b) => b.reason },
     { title: "Since", css: "nowrap", value: (b) => dateTime(b.blocked_at) },
     { title: "Until", css: "nowrap", value: (b) => dateTime(b.expires_at) },
-  ], blocks, "");
+  ], blocks, "No address is blocked.");
 }
 
 // --- Silenced alerts --------------------------------------------------------------
@@ -297,13 +343,13 @@ async function changeSilences(button, path, data) {
 function drawSilences(current) {
   if (JSON.stringify(current) === JSON.stringify(silences)) return; // keeps the focus and the chosen option
   silences = current;
-  $("silences-card").hidden = !silences.length;
+  setTabCount("silenced", silences.length);
   fillTable($("silences"), [
     { title: "Rule", value: (s) => `${s.rule_name} (${s.rule_id})` },
     { title: "Applies to", css: "nowrap", value: scopeText },
     { title: "Since", value: (s) => dateTime(s.created_at) },
     { title: "", value: undoButton },
-  ], silences, "");
+  ], silences, "Nothing is silenced. To silence a false alarm, open an alert.");
   drawSilenceChoice();
 }
 
@@ -401,6 +447,7 @@ async function refresh(filtersChanged = false) {
     showStatus();
 
     $("n-alerts").textContent = compact(overview.alerts);
+    setTabCount("alerts", overview.alerts);
     $("n-serious").textContent = compact(sum(overview.by_severity, ["critical", "high"]));
     $("n-incidents").textContent = compact(overview.multi_stage_incidents);
     $("n-sources").textContent = compact(overview.sources);
@@ -456,6 +503,7 @@ $("detail-close").addEventListener("click", () => $("detail").close());
 $("detail").addEventListener("close", () => { openAlert = null; });
 new ResizeObserver(drawChart).observe($("chart"));
 
+openView(location.hash.slice(1).replace("-view", ""));
 refresh(true);
 setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

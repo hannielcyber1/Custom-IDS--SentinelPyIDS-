@@ -50,6 +50,7 @@ def test_overview_respects_every_filter(db):
     assert count(time_range="24h") == 3
     assert count(time_range="1h") == 2
     assert count(time_range="24h", severity="critical") == 1
+    assert count(time_range="all", severity="serious") == 1
     assert count(time_range="24h", search="198.51") == 1
     assert count(time_range="24h", search="INC-2") == 2
     assert count(time_range="24h", search="R_") == 1  # not a wildcard
