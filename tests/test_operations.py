@@ -1,6 +1,7 @@
 """Timestamps, configuration, notifications and storage housekeeping."""
 
 import sqlite3
+import ssl
 import time
 
 import pytest
@@ -92,7 +93,7 @@ class FakeSmtp:
         pass
 
     def __getattr__(self, name):
-        return lambda *args: None
+        return lambda *args, **kwargs: None
 
     def login(self, user, password):
         self.logins.append(password)
@@ -103,6 +104,26 @@ def test_email_password_comes_from_the_environment(monkeypatch):
     monkeypatch.setattr(email_notifier.smtplib, "SMTP", FakeSmtp)
     EmailNotifier({**EMAIL, "sender_password": "from-file"}).send_notification("s", "b", sync=True)
     assert FakeSmtp.logins == ["from-env"]
+
+
+@pytest.mark.parametrize("port, use_tls, encrypted", [
+    (465, True, "from the start"), (587, True, "after connecting"), (25, False, None),
+])
+def test_email_connection_is_encrypted_and_checked(monkeypatch, port, use_tls, encrypted):
+    used = []
+
+    class Server(FakeSmtp):
+        def starttls(self, context):
+            used.append(("after connecting", context.verify_mode, context.check_hostname))
+
+    def from_the_start(*args, context, **kwargs):
+        used.append(("from the start", context.verify_mode, context.check_hostname))
+        return FakeSmtp()
+    monkeypatch.setattr(email_notifier.smtplib, "SMTP", Server)
+    monkeypatch.setattr(email_notifier.smtplib, "SMTP_SSL", from_the_start)
+    settings = {**EMAIL, "sender_password": "x", "smtp_port": port, "use_tls": use_tls}
+    EmailNotifier(settings).send_notification("s", "b", sync=True)
+    assert used == ([(encrypted, ssl.CERT_REQUIRED, True)] if encrypted else [])
 
 
 def test_incomplete_email_setup_is_reported(monkeypatch, caplog):

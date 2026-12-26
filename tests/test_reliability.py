@@ -139,6 +139,19 @@ def test_block_stays_listed_when_firewall_refuses_to_remove_it(tmp_path, monkeyp
     assert blocked(live) == {REMOTE}
 
 
+@pytest.mark.parametrize("admin, dry_run, works", [(True, False, True), (False, False, False), (False, True, True)])
+def test_missing_rights_are_reported_once_at_the_start(tmp_path, monkeypatch, caplog, admin, dry_run, works):
+    added = []
+    monkeypatch.setattr(blocker_module, "_may_change_firewall", lambda: admin)
+    monkeypatch.setattr(blocker_module, "_firewall_add", lambda ip: added.append(ip) or True)
+    blocker = IPSBlocker(db_path=str(tmp_path / "ips.db"), dry_run=dry_run)
+    blocker.start()
+    assert blocker.block(REMOTE) is blocker.should_block("critical") is works
+    blocker.stop()
+    assert added == ([REMOTE] if works and not dry_run else [])
+    assert ("Automatic blocking is OFF" in caplog.text) is not works
+
+
 # --- False positives and missed attacks --------------------------------------
 
 def test_server_replies_are_not_a_port_scan(replay):

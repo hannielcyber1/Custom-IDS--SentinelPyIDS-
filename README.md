@@ -122,7 +122,7 @@ Put the email password (for Gmail, an [app password](https://support.google.com/
 ```powershell
 setx SENTINELPY_SMTP_PASSWORD "your_app_password"
 ```
-Open a new terminal afterwards. If email is enabled but incomplete, or sending fails, SentinelPy prints a warning.
+Open a new terminal afterwards. If email is enabled but incomplete, or sending fails, SentinelPy prints a warning. Some networks block the usual mail port 587: set `smtp_port: 465` if the warning says the connection was closed or timed out.
 
 ---
 
@@ -194,7 +194,7 @@ python main.py ips-unblock --ip 198.51.100.22
 # Flush all active firewall rules
 python main.py ips-clear
 ```
-This PC, its default gateway, `tuning.ip_whitelist` and `ips.never_block` are never blocked. Try `dry_run: true` first and review `ips-list` before blocking for real.
+This PC, its default gateway, `tuning.ip_whitelist` and `ips.never_block` are never blocked. Try `dry_run: true` first and review `ips-list` before blocking for real. Real blocking needs Administrator rights (root on Linux): without them, `run` says so at the start and only records alerts.
 
 ### 9. Autostart on Windows Boot / Login
 Configure SentinelPy to automatically launch with elevated Administrator privileges on boot (using Windows Task Scheduler without interactive UAC prompts):
