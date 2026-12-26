@@ -14,6 +14,7 @@ from sentinelpy.storage.jsonl_writer import JsonlWriter
 from sentinelpy.alerts.email_notifier import EmailNotifier
 from sentinelpy.alerts.webhook_notifier import WebhookNotifier
 from sentinelpy.mitre.mapping import MitreMapper, get_default_mapper
+from sentinelpy.tuning.silences import SilenceStore
 
 # ANSI Terminal Colors
 os.system("")
@@ -48,6 +49,7 @@ class AlertManager:
         suppression_engine: Optional[Any] = None,
         correlator: Optional[Any] = None,
         mitre_mapper: Optional[MitreMapper] = None,
+        silences: Optional[SilenceStore] = None,
     ):
         self.db = db_storage
         self.writer = jsonl_writer
@@ -56,11 +58,16 @@ class AlertManager:
         self.cooldown_seconds = cooldown_seconds
         self.sensor_name = sensor_name
         self.suppression = suppression_engine
+        self.silences = silences
         self.correlator = correlator
         self.mitre_mapper = mitre_mapper or get_default_mapper()
         
         # Deduplication cache: (rule_id, src_ip, dst_ip) -> last_alert_time
         self._last_alert_time: Dict[str, float] = {}
+
+    def is_silenced(self, alert: AlertEvent) -> bool:
+        """Whether the user silenced alerts like this one on the dashboard."""
+        return self.silences is not None and self.silences.matches(alert)
 
     def emit(self, alert: AlertEvent) -> bool:
         """Processes, enriches, deduplicates, stores, and notifies on an alert."""
@@ -90,6 +97,9 @@ class AlertManager:
             is_suppressed, reason = self.suppression.is_suppressed(alert)
             if is_suppressed:
                 return False
+        if self.is_silenced(alert):
+            self.silences.silenced_count += 1
+            return False
 
         # 3. Check cooldown to prevent alert flooding
         # Compare alert times, not the clock, so that replayed captures behave like live traffic

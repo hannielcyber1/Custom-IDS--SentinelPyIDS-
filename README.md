@@ -89,10 +89,11 @@ It combines the **signature-based pattern matching of Snort** with the **protoco
    - Tracks threat progression across the Cyber Kill-Chain (`RECONNAISSANCE` $\rightarrow$ `INITIAL_ACCESS` $\rightarrow$ `EXECUTION` $\rightarrow$ `COMMAND_AND_CONTROL` $\rightarrow$ `EXFILTRATION`), auto-escalating campaign severity upon multi-vector detection.
 11. **False Positive Tuning & Suppression Engine**:
    - Granular alert tuning via `config/ids.yaml` supporting exact IP whitelisting, CIDR subnets (`10.0.0.0/8`, `192.168.1.0/24`), rule-specific suppressions, and port filtering to eliminate SOC alert fatigue.
+   - Silence a false alarm with one click on the web dashboard, for one address or the whole rule. It applies to the running monitor within seconds and can be undone at any time.
 12. **MITRE ATT&CK Framework Mapping**:
    - Automatic Tactic (`TAxxxx`) and Technique (`Txxxx`) attribution for every signature, behavioral, and threat intel detection, providing immediate MITRE context in terminal alerts, SQLite, and SIEM JSONL feeds.
 13. **Web Dashboard**:
-   - Local, read-only view of the alert timeline, top rules and sources, multi-stage incidents, and full alert evidence, with filters and live refresh.
+   - Local view of the alert timeline, top rules and sources, multi-stage incidents, and full alert evidence, with filters and live refresh.
 14. **Automatic IP Reputation Enrichment**:
    - Real-time threat intelligence lookup, risk scoring (0–100), malware family attribution, and RFC 1918 private IP safety gating. The blocklist updates itself daily.
 
@@ -228,7 +229,9 @@ Browse alerts, incidents, ATT&CK tactics and firewall blocks in your browser:
 ```bash
 python main.py dashboard
 ```
-It opens `http://127.0.0.1:8050/` (change it with `--port`) and refreshes itself while `python main.py run` works in another terminal. The dashboard is read-only and can only be reached from the same computer.
+It opens `http://127.0.0.1:8050/` (change it with `--port`) and refreshes itself while `python main.py run` works in another terminal. It can only be reached from the same computer.
+
+**Silencing false alarms:** open an alert, choose under *False alarm?* whether to silence its rule for that source, that destination or all addresses, and click **Silence**. Matching alerts are no longer recorded, sent by email or webhook, or used for automatic blocking. Alerts already recorded stay, and so does a firewall block that is already in place (lift it with `ips-unblock`). Everything you silenced is listed on the dashboard with an **Undo** button. Silences also apply to `replay`, which prints how many alerts were silenced.
 
 ![Web dashboard with demo data](docs/screenshots/dashboard.jpg)
 

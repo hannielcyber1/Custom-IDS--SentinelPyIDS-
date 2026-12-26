@@ -167,6 +167,10 @@ dialog {
   color: var(--ink);
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.choice + .choice, .choice + .note { margin-top: 6px; }
+#silences button { height: 26px; }
+#detail-silence .error { margin-top: 6px; font-weight: 600; }
 dl { display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: 6px 16px; margin-top: 12px; font-size: 13px; }
 h3 + dl { margin-top: 0; }
 dt { color: var(--ink-2); }

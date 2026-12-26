@@ -29,6 +29,7 @@ from sentinelpy.core.flow_tracker import FlowTracker
 from sentinelpy.engine import SentinelEngine
 from sentinelpy.capture.live import LiveCapture
 from sentinelpy.capture.replay import PcapReplayer
+from sentinelpy.tuning.silences import SilenceStore
 from sentinelpy.tuning.suppression import SuppressionEngine
 from sentinelpy.correlation.correlator import AlertCorrelator
 from sentinelpy.mitre.mapping import get_default_mapper
@@ -97,8 +98,10 @@ def _build_alert_manager(config: Dict[str, Any], live: bool) -> AlertManager:
     email = config.get("email_alerts", {})
     tuning = config.get("tuning", {})
     correlation = config.get("correlation", {})
+    db_path = storage.get("database_path", "sentinelpy.db")
     return AlertManager(
-        db_storage=DatabaseStorage(storage.get("database_path", "sentinelpy.db")),
+        db_storage=DatabaseStorage(db_path),
+        silences=SilenceStore(db_path),
         jsonl_writer=JsonlWriter(
             jsonl_path=storage.get("jsonl_path", "alerts.jsonl"),
             text_log_path=storage.get("text_log_path", "ids_alerts.log"),
@@ -113,6 +116,10 @@ def _build_alert_manager(config: Dict[str, Any], live: bool) -> AlertManager:
             incident_threshold=correlation.get("incident_threshold", 2),
         ) if correlation.get("enabled", True) else None,
     )
+
+def _print_silenced(alert_manager: AlertManager) -> None:
+    if alert_manager.silences.silenced_count:
+        print(f"    - Silenced on the dashboard: {alert_manager.silences.silenced_count} (not recorded)")
 
 def _build_file_extractor(config: Dict[str, Any]) -> Optional[FileExtractor]:
     settings = config.get("file_extraction", {})
@@ -246,9 +253,10 @@ def cmd_replay(args):
     _set_up_logging(config)
     catalog, _, _ = _load_rules(config)
     metrics = MetricsCollector()
+    alert_mgr = _build_alert_manager(config, live=False)
     engine = SentinelEngine(
         catalog,
-        _build_alert_manager(config, live=False),
+        alert_mgr,
         metrics,
         sensor_id=config.get("sensor_id", "sentinelpy-lab"),
         file_extractor=_build_file_extractor(config),
@@ -265,6 +273,7 @@ def cmd_replay(args):
     print(f"\n{TermColors.GREEN}{TermColors.BOLD}[+] Replay Completed in {round(duration, 3)}s{TermColors.RESET}")
     print(f"    - Packets Processed: {stats['packets_processed']}")
     print(f"    - Alerts Generated: {stats['alerts_generated']}")
+    _print_silenced(alert_mgr)
     print(f"    - Throughput: {stats['packets_per_second']} pps")
     print(f"    - Avg Detection Latency: {stats['avg_detection_latency_ms']} ms/pkt")
 
@@ -361,6 +370,7 @@ def cmd_run(args):
         print(f"    - Uptime: {stats['uptime_seconds']}s")
         print(f"    - Packets Processed: {stats['packets_processed']}")
         print(f"    - Total Alerts: {stats['alerts_generated']}")
+        _print_silenced(alert_mgr)
         print(f"    - Active Tracked Flows: {stats['active_flows']}")
         print(f"    - Avg Latency: {stats['avg_detection_latency_ms']} ms/pkt")
         print(f"{TermColors.CYAN}[*] Session closed cleanly.{TermColors.RESET}")

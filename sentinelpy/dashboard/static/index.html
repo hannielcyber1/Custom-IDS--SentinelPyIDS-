@@ -81,6 +81,12 @@
     <div class="scroll"><table id="blocks"></table></div>
   </section>
 
+  <section class="card" id="silences-card" hidden>
+    <h2>Silenced alerts</h2>
+    <p class="note">New alerts like these are not recorded, sent or used for blocking. Earlier ones stay in the list below.</p>
+    <div class="scroll"><table id="silences"></table></div>
+  </section>
+
   <section class="card">
     <h2>Alerts</h2>
     <div class="scroll"><table id="alerts"></table></div>
@@ -96,6 +102,8 @@
     <button id="detail-close" type="button">Close</button>
   </div>
   <dl id="detail-fields"></dl>
+  <h3>False alarm?</h3>
+  <div id="detail-silence" aria-live="polite"></div>
   <h3>Evidence</h3>
   <dl id="detail-evidence"></dl>
 </dialog>
