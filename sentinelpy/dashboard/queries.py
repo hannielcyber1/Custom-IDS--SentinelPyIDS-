@@ -43,7 +43,9 @@ class Filters:
         if seconds:
             conditions.append("timestamp >= ?")
             values.append(_iso(now - seconds))
-        if self.severity in SEVERITIES:
+        if self.severity == "serious":
+            conditions.append("severity IN ('critical', 'high')")
+        elif self.severity in SEVERITIES:
             conditions.append("severity = ?")
             values.append(self.severity)
         if self.search:
@@ -73,11 +75,7 @@ class DashboardQueries:
         by_severity = {name: 0 for name in SEVERITIES}
         for row in self._rows(f"SELECT severity, COUNT(*) AS n FROM alerts WHERE {where} GROUP BY 1", values):
             by_severity[row["severity"]] = row["n"]
-        multi_stage = self._rows(
-            f"""SELECT COUNT(*) AS n FROM (
-                    SELECT 1 FROM alerts
-                    WHERE incident_id IN (SELECT incident_id FROM alerts WHERE {where})
-                    GROUP BY incident_id HAVING COUNT(DISTINCT classification) > 1)""", values)[0]["n"]
+        multi_stage = self._rows(f"SELECT COUNT(*) AS n FROM ({self._multi_stage(where)})", values)[0]["n"]
         return {
             "alerts": totals["alerts"],
             "sources": totals["sources"],
@@ -89,6 +87,12 @@ class DashboardQueries:
             "tactics": self._top("mitre_tactic", where, values),
         }
 
+    @staticmethod
+    def _multi_stage(where: str) -> str:
+        return f"""SELECT incident_id FROM alerts
+                   WHERE incident_id IN (SELECT incident_id FROM alerts WHERE {where})
+                   GROUP BY incident_id HAVING COUNT(DISTINCT classification) > 1"""
+
     def _top(self, column: str, where: str, values: List[Any], label: str = "") -> List[Dict[str, Any]]:
         return self._rows(
             f"""SELECT {column} AS key, MAX({label or column}) AS label, COUNT(*) AS count
@@ -96,7 +100,7 @@ class DashboardQueries:
                 GROUP BY {column} ORDER BY count DESC, key LIMIT 6""", values)
 
     def _timeline(self, filters, where, values, totals, tz_offset: int, now: float) -> Dict[str, Any]:
-        """Alert counts per time slot and severity, with slots aligned to the visitor's time zone."""
+        """What happened in each time slot, with slots aligned to the visitor's time zone."""
         if not totals["alerts"]:
             return {"step": 0, "buckets": []}
         seconds = RANGES.get(filters.time_range)
@@ -110,11 +114,18 @@ class DashboardQueries:
         )
         shift = -tz_offset * 60  # JavaScript counts minutes behind UTC
         first, last = (int((t + shift) // step) for t in (start, end))
-        slots = {n: {"start": n * step - shift, "counts": dict.fromkeys(SEVERITIES, 0)}
+        slots = {n: {"start": n * step - shift, "counts": dict.fromkeys(SEVERITIES, 0),
+                     "sources": 0, "incidents": 0}
                  for n in range(first, last + 1)}
+        slot = "(CAST(strftime('%s', timestamp) AS INTEGER) + ?) / ? AS slot"
         for row in self._rows(
-            f"""SELECT (CAST(strftime('%s', timestamp) AS INTEGER) + ?) / ? AS slot, severity, COUNT(*) AS n
-                FROM alerts WHERE {where} GROUP BY 1, 2""", [shift, step, *values]):
+            f"""SELECT {slot}, COUNT(DISTINCT src_ip) AS sources, COUNT(DISTINCT CASE
+                    WHEN incident_id IN ({self._multi_stage(where)}) THEN incident_id END) AS incidents
+                FROM alerts WHERE {where} GROUP BY 1""", [shift, step, *values, *values]):
+            if row["slot"] in slots:
+                slots[row["slot"]].update(sources=row["sources"], incidents=row["incidents"])
+        for row in self._rows(
+            f"SELECT {slot}, severity, COUNT(*) AS n FROM alerts WHERE {where} GROUP BY 1, 2", [shift, step, *values]):
             if row["slot"] in slots and row["severity"] in SEVERITIES:
                 slots[row["slot"]]["counts"][row["severity"]] = row["n"]
         return {"step": step, "buckets": list(slots.values())}

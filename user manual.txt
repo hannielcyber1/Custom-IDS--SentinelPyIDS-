@@ -131,7 +131,7 @@ HOW TO OPEN & RUN:
 
    To silence a false alarm, open the alert and use "False alarm?".
    Silenced alerts are not recorded, sent or used for blocking.
-   They are listed on the dashboard, each with an Undo button.
+   They are listed on the Silenced tab, each with an Undo button.
 
    Command:
    python main.py dashboard

@@ -8,90 +8,145 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-overview" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol>
+  <symbol id="i-incidents" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.4 6.5l7.2 1.1M6.6 8.4l1.8 7.2M16.4 9.9l-5.7 6.3"/></symbol>
+  <symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/></symbol>
+  <symbol id="i-silenced" viewBox="0 0 24 24"><path d="M8 6.6A6 6 0 0 1 18 11v4M6.2 9.5A6 6 0 0 0 6 11v5l-1.5 2H17M10 21h4M4 4l16 16"/></symbol>
+  <symbol id="i-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></symbol>
+  <symbol id="i-serious" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4.5M12 17v.5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></symbol>
+  <defs>
+    <linearGradient id="fill-c-alerts" class="c-alerts" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity="0.5"/><stop offset="1" stop-opacity="0.05"/></linearGradient>
+    <linearGradient id="fill-c-serious" class="c-serious" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity="0.5"/><stop offset="1" stop-opacity="0.05"/></linearGradient>
+    <linearGradient id="fill-c-incidents" class="c-incidents" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity="0.5"/><stop offset="1" stop-opacity="0.05"/></linearGradient>
+    <linearGradient id="fill-c-sources" class="c-sources" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity="0.5"/><stop offset="1" stop-opacity="0.05"/></linearGradient>
+  </defs>
+</svg>
+
 <header>
-  <h1>SentinelPy</h1>
+  <h1><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>SentinelPy</h1>
   <p id="status" role="status">Loading…</p>
 </header>
 
-<form id="filters" aria-label="Filters">
-  <label>Time
-    <select name="range">
-      <option value="1h">Last hour</option>
-      <option value="24h" selected>Last 24 hours</option>
-      <option value="7d">Last 7 days</option>
-      <option value="30d">Last 30 days</option>
-      <option value="all">All time</option>
-    </select>
-  </label>
-  <label>Severity
-    <select name="severity">
-      <option value="">All</option>
-      <option value="critical">Critical</option>
-      <option value="high">High</option>
-      <option value="medium">Medium</option>
-      <option value="low">Low</option>
-      <option value="informational">Informational</option>
-    </select>
-  </label>
-  <label class="grow">Search
-    <input name="q" type="search" maxlength="100" placeholder="IP address, rule, tactic or incident">
-  </label>
-  <button type="reset">Clear</button>
-</form>
+<nav>
+  <div id="tabs" role="tablist" aria-label="Views" aria-orientation="vertical">
+    <button type="button" role="tab" id="tab-overview" aria-controls="view-overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</button>
+    <button type="button" role="tab" id="tab-incidents" aria-controls="view-incidents"><svg class="icon" aria-hidden="true"><use href="#i-incidents"/></svg>Incidents <span></span></button>
+    <button type="button" role="tab" id="tab-alerts" aria-controls="view-alerts"><svg class="icon" aria-hidden="true"><use href="#i-alerts"/></svg>Alerts <span></span></button>
+    <button type="button" role="tab" id="tab-silenced" aria-controls="view-silenced"><svg class="icon" aria-hidden="true"><use href="#i-silenced"/></svg>Silenced <span></span></button>
+    <button type="button" role="tab" id="tab-blocked" aria-controls="view-blocked"><svg class="icon" aria-hidden="true"><use href="#i-blocked"/></svg>Blocked <span></span></button>
+  </div>
+</nav>
 
-<main id="content">
-  <section class="tiles" aria-label="Totals">
-    <div class="tile"><h2>Alerts</h2><p id="n-alerts">–</p></div>
-    <div class="tile"><h2>Critical and high</h2><p id="n-serious">–</p></div>
-    <div class="tile"><h2>Multi-stage incidents</h2><p id="n-incidents">–</p></div>
-    <div class="tile"><h2>Source addresses</h2><p id="n-sources">–</p></div>
-  </section>
+<main>
+  <form id="filters" aria-label="Filters">
+    <label>Time
+      <select name="range">
+        <option value="1h">Last hour</option>
+        <option value="24h" selected>Last 24 hours</option>
+        <option value="7d">Last 7 days</option>
+        <option value="30d">Last 30 days</option>
+        <option value="all">All time</option>
+      </select>
+    </label>
+    <label>Severity
+      <select name="severity">
+        <option value="">All</option>
+        <option value="serious">Critical and high</option>
+        <option value="critical">Critical</option>
+        <option value="high">High</option>
+        <option value="medium">Medium</option>
+        <option value="low">Low</option>
+        <option value="informational">Informational</option>
+      </select>
+    </label>
+    <label class="grow">Search
+      <input name="q" type="search" maxlength="100" placeholder="IP address, rule, tactic or incident">
+    </label>
+    <button type="reset">Clear</button>
+  </form>
 
-  <section class="card">
-    <div class="card-head">
-      <h2>Alerts over time</h2>
-      <ul class="legend">
-        <li class="sev-serious">Critical and high</li>
-        <li class="sev-medium">Medium</li>
-        <li class="sev-minor">Low and informational</li>
-      </ul>
+  <div id="content">
+  <div id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
+    <section class="tiles" aria-label="Totals">
+      <div class="tile c-alerts">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-alerts"/></svg><button type="button" id="open-alerts">Alerts</button></h2>
+        <p id="n-alerts">–</p>
+        <div class="spark" id="spark-alerts"></div>
+      </div>
+      <div class="tile c-serious">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-serious"/></svg><button type="button" id="open-serious">Critical and high</button></h2>
+        <p id="n-serious">–</p>
+        <div class="spark" id="spark-serious"></div>
+      </div>
+      <div class="tile c-incidents">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-incidents"/></svg><button type="button" id="open-incidents">Multi-stage incidents</button></h2>
+        <p id="n-incidents">–</p>
+        <div class="spark" id="spark-incidents"></div>
+      </div>
+      <div class="tile c-sources">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-sources"/></svg>Source addresses</h2>
+        <p id="n-sources">–</p>
+        <div class="spark" id="spark-sources"></div>
+      </div>
+    </section>
+
+    <div class="split">
+      <div class="stack">
+        <section class="card">
+          <div class="card-head">
+            <h2>Alerts over time</h2>
+            <ul class="legend">
+              <li class="sev-serious">Critical and high</li>
+              <li class="sev-medium">Medium</li>
+              <li class="sev-minor">Low and informational</li>
+            </ul>
+          </div>
+          <div id="chart"></div>
+          <details>
+            <summary>Show as table</summary>
+            <div class="scroll"><table id="timeline-table"></table></div>
+          </details>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Latest alerts</h2><button type="button" class="view-all" id="view-all">View all</button></div>
+          <div class="scroll"><table id="latest" class="clickable"></table></div>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card c-sources"><h2>Top sources</h2><ol id="top-sources" class="bars"></ol></section>
+        <section class="card c-alerts"><h2>Top rules</h2><ol id="top-rules" class="bars"></ol></section>
+        <section class="card c-incidents"><h2>MITRE ATT&amp;CK tactics</h2><ol id="tactics" class="bars"></ol></section>
+      </div>
     </div>
-    <div id="chart"></div>
-    <details>
-      <summary>Show as table</summary>
-      <div class="scroll"><table id="timeline-table"></table></div>
-    </details>
-  </section>
-
-  <div class="columns">
-    <section class="card"><h2>Top rules</h2><ol id="top-rules" class="bars"></ol></section>
-    <section class="card"><h2>Top sources</h2><ol id="top-sources" class="bars"></ol></section>
-    <section class="card"><h2>MITRE ATT&amp;CK tactics</h2><ol id="tactics" class="bars"></ol></section>
   </div>
 
-  <section class="card">
+  <section class="card" id="view-incidents" role="tabpanel" aria-labelledby="tab-incidents" hidden>
     <h2>Incidents</h2>
     <p class="note">Two or more related alerts about the same attacker.</p>
     <div class="scroll"><table id="incidents"></table></div>
   </section>
 
-  <section class="card" id="blocks-card" hidden>
-    <h2>Blocked addresses</h2>
-    <p class="note">All active blocks, whatever the filters above.</p>
-    <div class="scroll"><table id="blocks"></table></div>
+  <section class="card" id="view-alerts" role="tabpanel" aria-labelledby="tab-alerts" hidden>
+    <h2>Alerts</h2>
+    <div class="scroll"><table id="alerts" class="clickable"></table></div>
+    <button id="more" type="button" hidden>Show older alerts</button>
   </section>
 
-  <section class="card" id="silences-card" hidden>
+  <section class="card" id="view-silenced" role="tabpanel" aria-labelledby="tab-silenced" hidden>
     <h2>Silenced alerts</h2>
-    <p class="note">New alerts like these are not recorded, sent or used for blocking. Earlier ones stay in the list below.</p>
+    <p class="note">New alerts like these are not recorded, sent or used for blocking. Alerts recorded earlier stay in the Alerts list.</p>
     <div class="scroll"><table id="silences"></table></div>
   </section>
 
-  <section class="card">
-    <h2>Alerts</h2>
-    <div class="scroll"><table id="alerts"></table></div>
-    <button id="more" type="button" hidden>Show older alerts</button>
+  <section class="card" id="view-blocked" role="tabpanel" aria-labelledby="tab-blocked" hidden>
+    <h2>Blocked addresses</h2>
+    <p class="note">Active firewall blocks. Each one ends by itself.</p>
+    <div class="scroll"><table id="blocks"></table></div>
   </section>
+  </div>
 </main>
 
 <div id="tooltip" hidden></div>

@@ -54,6 +54,13 @@ class PacketRecord:
         ])
         return f"{self.protocol}:{endpoints[0][0]}:{endpoints[0][1]}<->{endpoints[1][0]}:{endpoints[1][1]}"
 
+    @property
+    def tcp_segment(self) -> Optional[tuple]:
+        """Identifies a TCP segment: one that is sent again has the same identity."""
+        if self.tcp_seq is None:
+            return None
+        return self.src_ip, self.src_port, self.dst_ip, self.dst_port, self.tcp_seq
+
 def extract_tls_sni(payload: bytes) -> Optional[str]:
     """
     Inspects TLS ClientHello handshake packet to extract Server Name Indication (SNI).

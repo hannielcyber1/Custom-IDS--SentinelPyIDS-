@@ -50,6 +50,7 @@ def test_overview_respects_every_filter(db):
     assert count(time_range="24h") == 3
     assert count(time_range="1h") == 2
     assert count(time_range="24h", severity="critical") == 1
+    assert count(time_range="all", severity="serious") == 1
     assert count(time_range="24h", search="198.51") == 1
     assert count(time_range="24h", search="INC-2") == 2
     assert count(time_range="24h", search="R_") == 1  # not a wildcard
@@ -66,6 +67,17 @@ def test_incidents_show_phases_in_order(db):
         assert incident["phases"] == ["RECONNAISSANCE", "EXECUTION"]
         assert queries.overview(filters)["multi_stage_incidents"] == 1
     assert queries.incidents(Filters(severity="medium")) == []
+
+
+def test_timeline_counts_sources_and_multi_stage_incidents(db):
+    def series(name, **filters):
+        buckets = DashboardQueries(db).overview(Filters(**filters))["timeline"]["buckets"]
+        return [b[name] for b in buckets if b[name]]
+    assert series("sources", time_range="24h") == [1, 1]
+    # INC-1 has only one phase. The filter picks a part of INC-2, which is multi-stage as a whole.
+    assert set(series("incidents", time_range="24h")) == {1}
+    assert series("incidents", time_range="24h", severity="critical") == [1]
+    assert series("incidents", time_range="24h", severity="medium") == []
 
 
 @pytest.mark.parametrize("time_range", ["1h", "24h", "7d", "30d", "all"])

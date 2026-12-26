@@ -308,12 +308,40 @@ def test_detection_filter_alerts_only_above_the_rate():
     rule, _ = snort('content:"A"; detection_filter:track by_src,count 2,seconds 10;')
     engine, parsed = SignatureEngine(), SignatureRule(**rule)
 
-    def at(second):
-        packet = outgoing(b"A")
+    def at(second, sport=None):
+        packet = outgoing(b"A", sport=sport or second)
         packet.time = second
         return engine.triggers(parsed, normalize_packet(packet))
 
     assert [at(t) for t in (100, 101, 102, 150)] == [False, False, True, False]
+    # The same packet sent again is not another match
+    assert [at(t, sport=9) for t in (200, 201, 202, 203)] == [False] * 4
+
+
+def ssh_logins(count, resent, payload=b"", flags="S", new_port=True):
+    """Connection attempts to port 22 a second apart, each packet sent `resent` more times."""
+    packets = []
+    for n in range(count):
+        for again in range(resent + 1):
+            packet = IP(src=REMOTE, dst=ME) / TCP(sport=40000 + n * new_port, dport=22, seq=1000 + n, flags=flags)
+            packet = packet / Raw(payload) if payload else packet
+            packet.time = 1000 + n + again / 10
+            packets.append(packet)
+    return packets
+
+
+@pytest.mark.parametrize("rule_id, enough, options", [
+    ("SPY-B1004", 3, {}),
+    ("SNT-19559", 6, {"payload": b"SSH-2.0-client\r\n", "flags": "PA"}),
+])
+def test_ssh_logins_are_counted_once_each(replay, rule_id, enough, options):
+    # Windows sends an unanswered or refused connection request up to four more times
+    assert rule_id not in replay(ssh_logins(1, resent=9, **options))
+    assert rule_id not in replay(ssh_logins(enough - 1, resent=4, **options))
+    assert rule_id in replay(ssh_logins(enough, resent=0, **options))
+    assert rule_id in replay(ssh_logins(enough, resent=4, **options))
+    # Tools that always use the same source port are still caught
+    assert rule_id in replay(ssh_logins(enough, resent=0, new_port=False, **options))
 
 
 def test_committed_snort_rules_match_their_source():
