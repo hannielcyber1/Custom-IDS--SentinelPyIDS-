@@ -27,8 +27,8 @@ class BehaviorEngine:
         # (rule_id, src_ip) -> list of timestamps for ARP Requests
         self._arp_history: Dict[Tuple[str, str], List[float]] = defaultdict(list)
         
-        # (rule_id, src_ip, dst_port) -> list of timestamps for connection attempts
-        self._conn_burst_history: Dict[Tuple[str, str, int], List[float]] = defaultdict(list)
+        # (rule_id, src_ip, dst_port) -> list of (timestamp, segment) for connection attempts
+        self._conn_burst_history: Dict[Tuple[str, str, int], List[Tuple[float, tuple]]] = defaultdict(list)
 
     def forget_idle(self, now: float) -> None:
         """Drops the history of hosts that were quiet for longer than any rule looks back."""
@@ -157,9 +157,11 @@ class BehaviorEngine:
                     if "S" in record.tcp_flags and "A" not in record.tcp_flags:
                         key = (rule.id, record.src_ip, target_port)
                         history = self._conn_burst_history[key]
-                        history = [t for t in history if t >= cutoff]
-                        history.append(now)
+                        history = [(t, s) for (t, s) in history if t >= cutoff]
                         self._conn_burst_history[key] = history
+                        if any(s == record.tcp_segment for (_, s) in history):
+                            continue  # one attempt, sent again because it was refused or not answered
+                        history.append((now, record.tcp_segment))
 
                         min_conn = rule.threshold.get("minimum_connections", 3)
                         if len(history) >= min_conn:

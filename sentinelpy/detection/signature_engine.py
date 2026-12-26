@@ -87,7 +87,7 @@ class SignatureEngine:
         self._regex_cache: Dict[str, Pattern] = {}
         self.flowbits = flowbit_tracker or FlowBitTracker()
         # (rule id, tracked IP) -> times of recent matches, for rules with a detection_filter
-        self._match_times: Dict[Tuple[str, str], Deque[float]] = {}
+        self._match_times: Dict[Tuple[str, str], Deque[Tuple[float, Optional[tuple]]]] = {}
 
     def triggers(self, rule: SignatureRule, record: PacketRecord) -> bool:
         """Whether the rule should alert: it matches, often enough if it has a detection_filter."""
@@ -102,8 +102,11 @@ class SignatureEngine:
         if key not in self._match_times and len(self._match_times) >= 10000:
             del self._match_times[next(iter(self._match_times))]  # bound memory: drop the oldest
         times = self._match_times.setdefault(key, deque(maxlen=limit.count + 1))
-        times.append(record.timestamp)
-        return len(times) > limit.count and record.timestamp - times[0] <= limit.seconds
+        segment = record.tcp_segment
+        if segment and any(segment == counted for _, counted in times):
+            return False  # sent again because it got lost, so it is not another attempt
+        times.append((record.timestamp, segment))
+        return len(times) > limit.count and record.timestamp - times[0][0] <= limit.seconds
 
     def matches(self, rule: SignatureRule, record: PacketRecord) -> bool:
         """Evaluates whether the record satisfies all conditions of the signature rule."""
