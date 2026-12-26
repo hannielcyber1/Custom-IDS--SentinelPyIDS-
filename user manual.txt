@@ -1,12 +1,12 @@
 =======================================================
   SENTINELPY IDS / IPS - COMPLETE COMMAND REFERENCE
-  Location: C:\Users\hanni\OneDrive\Documents\GitHub\Cyber\custom_ids\
+  Location: C:\Users\hanni\OneDrive\Documents\GitHub\Custom-IDS--SentinelPyIDS-\
 =======================================================
 
 HOW TO OPEN & RUN:
   1. Open PowerShell AS ADMINISTRATOR.
   2. Navigate to the project directory:
-     cd C:\Users\hanni\OneDrive\Documents\GitHub\Cyber\custom_ids
+     cd C:\Users\hanni\OneDrive\Documents\GitHub\Custom-IDS--SentinelPyIDS-
 
 
 -------------------------------------------------------
