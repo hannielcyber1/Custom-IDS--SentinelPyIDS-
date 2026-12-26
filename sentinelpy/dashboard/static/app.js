@@ -104,7 +104,7 @@ $("tabs").addEventListener("click", (event) => {
 });
 $("tabs").addEventListener("keydown", (event) => {
   const current = VIEWS.findIndex((name) => $(`tab-${name}`) === document.activeElement);
-  const next = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: VIEWS.length - 1 }[event.key];
+  const next = { ArrowLeft: current - 1, ArrowUp: current - 1, ArrowRight: current + 1, ArrowDown: current + 1, Home: 0, End: VIEWS.length - 1 }[event.key];
   if (next === undefined) return;
   event.preventDefault();
   const name = VIEWS[(next + VIEWS.length) % VIEWS.length];
@@ -119,7 +119,50 @@ function openAlerts(severity) {
 }
 $("open-alerts").addEventListener("click", () => openView("alerts"));
 $("open-serious").addEventListener("click", () => openAlerts("serious"));
+$("view-all").addEventListener("click", () => openView("alerts"));
+for (const tile of document.querySelectorAll(".tile")) { // the graph lies above the button's click area
+  tile.querySelector(".spark").addEventListener("click", () => tile.querySelector("button")?.click());
+}
 $("open-incidents").addEventListener("click", () => openView("incidents"));
+
+// --- Small graphs on the totals ----------------------------------------------------
+
+function drawSpark(name, valueOf) {
+  const { buckets } = timeline;
+  const holder = $(`spark-${name}`);
+  const values = buckets.map(valueOf);
+  const largest = Math.max(0, ...values);
+  if (buckets.length < 2) return holder.replaceChildren();
+  const points = values.map((value, i) =>
+    `${(i / (values.length - 1)) * 100},${largest ? 38 - (value / largest) * 36 : 38}`);
+  const cursor = svg("line", { y1: 0, y2: 40, class: "spark-cursor", visibility: "hidden" });
+  const graph = svg("svg", { viewBox: "0 0 100 40", preserveAspectRatio: "none", "aria-hidden": "true" },
+    svg("path", { d: `M0,40L${points.join("L")}L100,40Z`, fill: `url(#fill-c-${name})` }),
+    svg("path", { d: `M${points.join("L")}`, class: "spark-line" }), cursor);
+  graph.addEventListener("pointermove", (event) => {
+    const box = graph.getBoundingClientRect();
+    const share = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+    const index = Math.round(share * (values.length - 1));
+    const x = (index / (values.length - 1)) * 100;
+    cursor.setAttribute("x1", x);
+    cursor.setAttribute("x2", x);
+    cursor.setAttribute("visibility", "visible");
+    placeTooltip([el("p", { textContent: slotLabel(buckets[index]) }), el("b", { textContent: number(values[index]) })],
+      box.left + (x / 100) * box.width, box.top);
+  });
+  graph.addEventListener("pointerleave", () => {
+    cursor.setAttribute("visibility", "hidden");
+    $("tooltip").hidden = true;
+  });
+  holder.replaceChildren(graph, el("span", { textContent: compact(largest) }), el("span", { textContent: "0" }));
+}
+
+function drawSparks() {
+  drawSpark("alerts", (b) => sum(b.counts, SEVERITIES));
+  drawSpark("serious", (b) => sum(b.counts, ["critical", "high"]));
+  drawSpark("incidents", (b) => b.incidents);
+  drawSpark("sources", (b) => b.sources);
+}
 
 // --- Alerts over time --------------------------------------------------------
 
@@ -242,10 +285,14 @@ function drawChart() {
 }
 
 function showTooltip(bucket, x, y) {
-  const tooltip = $("tooltip");
   const rows = GROUPS.map((g) =>
     el("li", { className: g.css }, el("b", { textContent: number(sum(bucket.counts, g.levels)) }), g.label));
-  tooltip.replaceChildren(el("p", { textContent: slotLabel(bucket) }), el("ul", {}, ...rows));
+  placeTooltip([el("p", { textContent: slotLabel(bucket) }), el("ul", {}, ...rows)], x, y);
+}
+
+function placeTooltip(content, x, y) {
+  const tooltip = $("tooltip");
+  tooltip.replaceChildren(...content);
   tooltip.hidden = false;
   const { width, height } = tooltip.getBoundingClientRect();
   const left = x + 14 + width > window.innerWidth ? x - width - 14 : x + 14;
@@ -375,21 +422,26 @@ function drawSilenceChoice() {
     el("p", { className: "note", textContent: "New alerts like this will not be recorded, sent or used for blocking. You can undo this at any time." }));
 }
 
+const LATEST = 8;
+
 function drawAlerts() {
-  fillTable($("alerts"), [
+  fillAlertTable($("alerts"), alertRows);
+  fillAlertTable($("latest"), alertRows.slice(0, LATEST));
+  $("more").hidden = !hasOlder;
+}
+
+function fillAlertTable(table, rows) {
+  fillTable(table, [
     { title: "Time", css: "nowrap", value: (a) => dateTime(a.timestamp) },
     { title: "Severity", value: (a) => badge(a.severity) },
     { title: "Rule", value: (a) => linkTo(a.rule_name, () => openDetail(a.id)) },
     { title: "Source", css: "nowrap", value: (a) => a.src_ip },
     { title: "Destination", css: "nowrap", value: (a) => a.dst_ip },
     { title: "Tactic", value: (a) => a.mitre_tactic },
-  ], alertRows, "No alerts match these filters.");
-  if (alertRows.length) {
-    [...$("alerts").tBodies[0].rows].forEach((row, i) => {
-      row.addEventListener("click", () => openDetail(alertRows[i].id));
-    });
-  }
-  $("more").hidden = !hasOlder;
+  ], rows, "No alerts match these filters.");
+  rows.forEach((alert, i) => {
+    table.tBodies[0].rows[i].addEventListener("click", () => openDetail(alert.id));
+  });
 }
 
 async function openDetail(id) {
@@ -429,7 +481,7 @@ function showStatus(error) {
   const status = $("status");
   status.classList.toggle("error", Boolean(error));
   const time = lastUpdate ? lastUpdate.toLocaleTimeString() : "never";
-  if (!error) status.textContent = `Updated ${time}, refreshes every ${REFRESH_MS / 1000} seconds`;
+  if (!error) status.textContent = `Live, updated ${time}`;
   else if (error instanceof TypeError) status.textContent = `Dashboard stopped. Start it again with "python main.py dashboard". Last update: ${time}`;
   else status.textContent = `${error.message} Last update: ${time}`;
 }
@@ -455,6 +507,7 @@ async function refresh(filtersChanged = false) {
     const changed = JSON.stringify(timeline) !== JSON.stringify(overview.timeline);
     timeline = overview.timeline;
     if (changed || filtersChanged) { // otherwise a refresh would close the tooltip
+      drawSparks();
       drawChart();
       drawTimelineTable();
     }

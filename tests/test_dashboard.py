@@ -69,6 +69,17 @@ def test_incidents_show_phases_in_order(db):
     assert queries.incidents(Filters(severity="medium")) == []
 
 
+def test_timeline_counts_sources_and_multi_stage_incidents(db):
+    def series(name, **filters):
+        buckets = DashboardQueries(db).overview(Filters(**filters))["timeline"]["buckets"]
+        return [b[name] for b in buckets if b[name]]
+    assert series("sources", time_range="24h") == [1, 1]
+    # INC-1 has only one phase. The filter picks a part of INC-2, which is multi-stage as a whole.
+    assert set(series("incidents", time_range="24h")) == {1}
+    assert series("incidents", time_range="24h", severity="critical") == [1]
+    assert series("incidents", time_range="24h", severity="medium") == []
+
+
 @pytest.mark.parametrize("time_range", ["1h", "24h", "7d", "30d", "all"])
 @pytest.mark.parametrize("tz_offset", [0, -330, 480])
 def test_timeline_has_a_readable_number_of_even_slots(db, time_range, tz_offset):
