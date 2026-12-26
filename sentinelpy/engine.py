@@ -169,8 +169,9 @@ class SentinelEngine:
                 )
                 if self._emit(alert):
                     self.metrics.record_alert()
-                # Auto-block via IPS if enabled
-                if self.ips_blocker and self.ips_blocker.should_block("critical"):
+                # Auto-block via IPS if enabled, also during the alert cooldown
+                if (self.ips_blocker and self.ips_blocker.should_block("critical")
+                        and not self.alert_manager.is_silenced(alert)):
                     # Block the listed address itself, which is not always the sender
                     self.ips_blocker.block(
                         ip,

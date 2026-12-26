@@ -127,7 +127,11 @@ HOW TO OPEN & RUN:
 -------------------------------------------------------
 11. WEB DASHBOARD
    Browse alerts, incidents and firewall blocks in your browser.
-   Read-only, and reachable from this computer only.
+   Reachable from this computer only.
+
+   To silence a false alarm, open the alert and use "False alarm?".
+   Silenced alerts are not recorded, sent or used for blocking.
+   They are listed on the dashboard, each with an Undo button.
 
    Command:
    python main.py dashboard

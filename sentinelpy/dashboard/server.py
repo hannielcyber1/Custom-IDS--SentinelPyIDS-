@@ -1,16 +1,17 @@
 """
 SentinelPy IDS - Dashboard Server
-Serves the dashboard on this computer only. It offers no way to change anything.
+Serves the dashboard on this computer only. All it can change is which alerts are silenced.
 """
 
 import json
 import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 from sentinelpy.dashboard.queries import DashboardQueries, Filters
+from sentinelpy.tuning.silences import SilenceStore
 
 logger = logging.getLogger("sentinelpy.dashboard")
 
@@ -20,6 +21,7 @@ _PAGES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
+_MAX_BODY = 1000
 _HEADERS = {
     # Alerts contain text chosen by attackers, so the page may only run its own script
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -42,11 +44,15 @@ class _Handler(BaseHTTPRequestHandler):
     server: "DashboardServer"
     server_version = "SentinelPy"
     sys_version = ""
+    timeout = 10  # for requests that never arrive completely
 
-    def do_GET(self):
+    def _host_is_ours(self) -> bool:
         # Refuse other host names, or a website could reach this server through DNS rebinding
         port = self.server.server_port
-        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+        return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def do_GET(self):
+        if not self._host_is_ours():
             return self._send(403, b"Forbidden", "text/plain")
 
         url = urlsplit(self.path)
@@ -62,6 +68,39 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send_json(500, {"error": "The alert database could not be read."})
         self._send_json(200 if result is not None else 404, result)
 
+    def do_POST(self):
+        length = _to_int(self.headers.get("Content-Length", ""), -1)
+        if not 0 <= length <= _MAX_BODY:
+            return self._send_json(400, {"error": "Invalid request."})
+        body = self.rfile.read(length)
+        # Browsers send the address of the page that makes the request, and other websites
+        # cannot send JSON here without asking first, which this server never allows
+        if (not self._host_is_ours()
+                or self.headers.get("Origin") != f"http://{self.headers.get('Host')}"
+                or self.headers.get("Content-Type") != "application/json"):
+            return self._send(403, b"Forbidden", "text/plain")
+        try:
+            status, result = self._change(urlsplit(self.path).path, json.loads(body))
+        except (ValueError, KeyError, TypeError):
+            status, result = 400, {"error": "Invalid request."}
+        except Exception:
+            logger.exception("Dashboard request failed: %s", self.path)
+            status, result = 500, {"error": "The change could not be saved."}
+        self._send_json(status, result)
+
+    def _change(self, path: str, data: Dict[str, Any]) -> Tuple[int, Any]:
+        silences = self.server.silences
+        if path == "/api/silence":
+            alert = self.server.queries.alert(int(data["alert"]))
+            if not alert:
+                return 404, {"error": "This alert no longer exists."}
+            silences.add(alert, data["scope"])
+        elif path == "/api/unsilence":
+            silences.remove(int(data["id"]))
+        else:
+            return 404, None
+        return 200, {"silences": silences.list()}
+
     def _api(self, path: str, params: Dict[str, str]) -> Any:
         queries = self.server.queries
         filters = Filters(
@@ -74,6 +113,7 @@ class _Handler(BaseHTTPRequestHandler):
                 **queries.overview(filters, max(-900, min(900, _to_int(params.get("tz", "0"))))),
                 "incidents": queries.incidents(filters),
                 "blocks": queries.blocks(),
+                "silences": self.server.silences.list(),
             }
         if path == "/api/alerts":
             return queries.alerts(filters, before=_to_int(params.get("before", "0")))
@@ -105,6 +145,7 @@ class DashboardServer(ThreadingHTTPServer):
     def __init__(self, db_path: str, port: int):
         super().__init__(("127.0.0.1", port), _Handler)
         self.queries = DashboardQueries(db_path)
+        self.silences = SilenceStore(db_path)
 
     @property
     def url(self) -> str:

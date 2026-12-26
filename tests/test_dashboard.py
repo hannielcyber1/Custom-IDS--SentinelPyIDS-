@@ -106,9 +106,10 @@ def request_(db):
     server = DashboardServer(db, port=0)
     threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
 
-    def _request(path, method="GET", host=None):
+    def _request(path, method="GET", host=None, body=None, **headers):
         connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
-        connection.request(method, path, headers={"Host": host or f"127.0.0.1:{server.server_port}"})
+        headers = {name.replace("_", "-"): value for name, value in headers.items() if value}
+        connection.request(method, path, body, {"Host": host or f"127.0.0.1:{server.server_port}", **headers})
         response = connection.getresponse()
         body = response.read()
         connection.close()
@@ -146,9 +147,57 @@ def test_unknown_paths_are_not_found(request_, path):
     assert request_(path)[0].status == 404
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
-def test_nothing_can_be_changed(request_, method):
-    assert request_("/api/alerts", method=method)[0].status == 501
+@pytest.mark.parametrize("method", ["PUT", "DELETE", "OPTIONS"])
+def test_other_methods_are_not_supported(request_, method):
+    # Without an answer to OPTIONS, browsers do not let other websites send JSON here
+    assert request_("/api/silence", method=method)[0].status == 501
+
+
+# --- Silencing alerts -----------------------------------------------------------
+
+@pytest.fixture
+def post(request_):
+    def _post(path, data, **changes):
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        headers = {"Origin": f"http://127.0.0.1:{request_.server.server_port}", "Content_Type": "application/json"}
+        response, body = request_(path, "POST", body=body, **{**headers, **changes})
+        return response.status, body
+    return _post
+
+
+def test_silence_and_undo(request_, post):
+    for scope, addresses in (("source", ("203.0.113.7", "")), ("destination", ("", "192.168.1.10")), ("rule", ("", ""))):
+        status, body = post("/api/silence", {"alert": 3, "scope": scope})
+        assert status == 200
+        [silence] = json.loads(body)["silences"]
+        assert (silence["rule_id"], silence["src_ip"], silence["dst_ip"]) == ("R1", *addresses)
+        post("/api/silence", {"alert": 3, "scope": scope})  # a second click changes nothing
+        assert json.loads(request_("/api/overview")[1])["silences"] == [silence]
+        status, body = post("/api/unsilence", {"id": silence["id"]})
+        assert (status, json.loads(body)) == (200, {"silences": []})
+
+
+@pytest.mark.parametrize("changes", [
+    {"Origin": "http://evil.test"}, {"Origin": "null"}, {"Origin": None},
+    {"Content_Type": "text/plain"}, {"Content_Type": None}, {"host": "evil.test", "Origin": "http://evil.test"},
+])
+def test_other_websites_cannot_silence_alerts(request_, post, changes):
+    assert post("/api/silence", {"alert": 3, "scope": "rule"}, **changes)[0] == 403
+    assert request_.server.silences.list() == []
+
+
+@pytest.mark.parametrize("data", [
+    b"", b"{", b"\xff", [], {}, {"alert": 3}, {"alert": 3, "scope": "everything"}, {"alert": "x", "scope": "rule"},
+    {"alert": 3, "scope": "rule", "padding": "x" * 2000},
+])
+def test_invalid_changes_are_refused(request_, post, data):
+    assert post("/api/silence", data)[0] == 400
+    assert request_.server.silences.list() == []
+
+
+def test_unknown_changes_are_not_found(post):
+    assert post("/api/silence", {"alert": 999, "scope": "rule"})[0] == 404
+    assert post("/api/alerts", {})[0] == 404
 
 
 def test_database_problem_is_reported_without_details(request_, db):

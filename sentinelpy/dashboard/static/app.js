@@ -13,6 +13,8 @@ const $ = (id) => document.getElementById(id);
 const form = $("filters");
 let timeline = { step: 0, buckets: [] };
 let alertRows = [];
+let silences = [];
+let openAlert = null;
 let hasOlder = false;
 let requestNumber = 0;
 let lastUpdate = null;
@@ -61,12 +63,17 @@ function fillTable(table, columns, rows, emptyText) {
   table.replaceChildren(el("thead", {}, head), el("tbody", {}, ...body));
 }
 
-async function get(path, params = {}) {
-  const response = await fetch(`${path}?${new URLSearchParams(params)}`);
+async function request(url, options) {
+  const response = await fetch(url, options);
   const data = await response.json();
   if (!response.ok) throw new Error(data?.error || `Request failed (${response.status})`);
   return data;
 }
+
+const get = (path, params = {}) => request(`${path}?${new URLSearchParams(params)}`);
+const post = (path, data) => request(path, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+});
 
 const filters = () => Object.fromEntries(new FormData(form));
 
@@ -262,6 +269,66 @@ function drawBlocks(blocks) {
   ], blocks, "");
 }
 
+// --- Silenced alerts --------------------------------------------------------------
+
+const scopeText = (s) => (s.src_ip ? `From ${s.src_ip}` : s.dst_ip ? `To ${s.dst_ip}` : "All addresses");
+const covers = (s, alert) => s.rule_id === alert.rule_id &&
+  (!s.src_ip || s.src_ip === alert.src_ip) && (!s.dst_ip || s.dst_ip === alert.dst_ip);
+
+function undoButton(silence) {
+  const button = el("button", { type: "button", textContent: "Undo" });
+  button.setAttribute("aria-label", `Undo: ${silence.rule_name}, ${scopeText(silence)}`);
+  button.addEventListener("click", () => changeSilences(button, "/api/unsilence", { id: silence.id }));
+  return button;
+}
+
+async function changeSilences(button, path, data) {
+  button.disabled = true;
+  try {
+    drawSilences((await post(path, data)).silences);
+    refresh(); // also drops the answer to a request that was sent before this change
+  } catch (error) {
+    button.disabled = false;
+    showStatus(error);
+    if (openAlert) $("detail-silence").append(el("p", { className: "error", textContent: `Not saved. ${error.message}` }));
+  }
+}
+
+function drawSilences(current) {
+  if (JSON.stringify(current) === JSON.stringify(silences)) return; // keeps the focus and the chosen option
+  silences = current;
+  $("silences-card").hidden = !silences.length;
+  fillTable($("silences"), [
+    { title: "Rule", value: (s) => `${s.rule_name} (${s.rule_id})` },
+    { title: "Applies to", css: "nowrap", value: scopeText },
+    { title: "Since", value: (s) => dateTime(s.created_at) },
+    { title: "", value: undoButton },
+  ], silences, "");
+  drawSilenceChoice();
+}
+
+function drawSilenceChoice() {
+  if (!openAlert) return;
+  const alert = openAlert;
+  const active = silences.filter((s) => covers(s, alert));
+  if (active.length) {
+    $("detail-silence").replaceChildren(...active.map((s) =>
+      el("p", { className: "choice" }, `Silenced: ${scopeText(s)}`, undoButton(s))));
+    return;
+  }
+  const option = (value, address, text) => (address ? [el("option", { value, textContent: text })] : []);
+  const scope = el("select", {},
+    ...option("source", alert.src_ip, `From ${alert.src_ip}`),
+    ...option("destination", alert.dst_ip, `To ${alert.dst_ip}`),
+    ...option("rule", true, "All addresses"));
+  scope.setAttribute("aria-label", "Which alerts to silence");
+  const button = el("button", { type: "button", textContent: "Silence" });
+  button.addEventListener("click", () => changeSilences(button, "/api/silence", { alert: alert.id, scope: scope.value }));
+  $("detail-silence").replaceChildren(
+    el("p", { className: "choice" }, `Silence ${alert.rule_id}`, scope, button),
+    el("p", { className: "note", textContent: "New alerts like this will not be recorded, sent or used for blocking. You can undo this at any time." }));
+}
+
 function drawAlerts() {
   fillTable($("alerts"), [
     { title: "Time", css: "nowrap", value: (a) => dateTime(a.timestamp) },
@@ -305,6 +372,8 @@ async function openDetail(id) {
   const evidence = Object.entries(alert.evidence).filter(([, value]) => value !== null && value !== "");
   $("detail-evidence").replaceChildren(...evidence.flatMap(([key, value]) =>
     field(readable(key), typeof value === "object" ? JSON.stringify(value, null, 2) : String(value))));
+  openAlert = alert;
+  drawSilenceChoice();
   $("detail").showModal();
 }
 
@@ -347,6 +416,7 @@ async function refresh(filtersChanged = false) {
     drawBars($("tactics"), overview.tactics);
     drawIncidents(overview.incidents);
     drawBlocks(overview.blocks);
+    drawSilences(overview.silences);
 
     // Keep older alerts the visitor has loaded, unless the filters changed
     const oldest = alerts.length ? alerts[alerts.length - 1].id : 0;
@@ -383,6 +453,7 @@ form.addEventListener("input", (event) => {
 form.addEventListener("submit", (event) => { event.preventDefault(); refresh(true); });
 form.addEventListener("reset", () => setTimeout(() => refresh(true)));
 $("detail-close").addEventListener("click", () => $("detail").close());
+$("detail").addEventListener("close", () => { openAlert = null; });
 new ResizeObserver(drawChart).observe($("chart"));
 
 refresh(true);
